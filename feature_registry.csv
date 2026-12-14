@@ -1,0 +1,66 @@
+ref,feature,tab,prototype_status,how_to_use,who_uses_it
+C1,India to Oman and Oman to India switch,All tabs,Live,Tap India to Oman or Oman to India at the top. Every tab re-reads the data for that direction.,All users
+C2,Plain-word search and AI questions,All tabs,"Live (AI optional, grounded)",Type a product or question in everyday words in any tab. Ask follow-up questions about a result in plain language.,All users
+C3,"HS code suggestion with user confirmation, India 8-digit to Oman 12-digit mapping",Goods,Partial (6-digit sample; line mapping from tariff text),"Type a product name or code, then confirm one suggested tariff line before any rate appears. India uses 8 digits and Oman 12; the 6-digit root links them.","Exporters, importers, brokers"
+C4,"English, Arabic (right-to-left) and Hindi with an approved glossary",All tabs,Live (glossary pending native review),"Pick English, Arabic or Hindi in the sidebar. Arabic switches the page to right-to-left.",All users
+C5,Mobile-friendly layout,All tabs,Live,"Open the app on a phone. Cards, tabs and forms resize to a narrow screen.",All users
+C6,Source and updated-as-of date on every result,All tabs,Live,Read the source and updated-as-of line under every result and follow it to the official file.,All users
+C7,"Guidance-only disclaimer, no stored invoice data by default",All tabs,Live,Read the notice on every screen. Invoices you paste are used in memory and not stored.,All users
+C8,Report an error button,All tabs,Live (local log),"Open Report an error, describe what looks wrong and send. The report is saved without personal details.",All users
+C9,Rate updates by Excel upload,Admin,Live (validation and staging),"In Admin, upload an Excel or CSV of new rates. The file is checked and staged for review before it is applied.",Data owner
+C10,"Currency view in OMR, INR and USD",All tabs,Live (user-entered INR rate),"Choose OMR, INR or USD in the sidebar. Enter today's INR rate yourself; the tool does not assume one.",All users
+C11,"Help desk, FAQs, glossary and Chapter contact",Help,Live (FAQ and glossary; Chapter contact to add),"Open Sources and help for the category letters, data health, limits, FAQs and the report-an-error form.",All users
+G1,Search by product name or HS code,Goods,Live,"In Goods, type a product name or HS code and pick the matching line.","Exporters, importers"
+G2,Duty before and under CEPA,Goods,Live,"After confirming the line, read the duty before CEPA, the duty under CEPA and the status badge.","Exporters, importers"
+G3,Phasing schedules and tariff rate quota details,Goods,Live (indicative phasing; quota text from Notification 20/2026),"Read the phase-out steps for lines phased over 5 or 10 years, and the quota note for lines under a tariff rate quota.","Exporters, importers"
+G4,Savings per shipment and per year,Goods,Live,"Enter shipment value, number of shipments and (for India imports) the base duty you pay. Read the saving per shipment and per year.","Exporters, importers, accountants"
+G5,Savings timeline by year,Goods,Live,Open the savings chart to see how the saving grows each year as duty phases down.,"Exporters, accountants"
+G6,Quota alerts,Goods,Partial (quota text only; no live quota use data),Check the alerts list for lines under a quota. Enter your expected volume against the quota when quota data is loaded.,Importers
+G7,Invoice scan for savings,Goods,Live (pasted or CSV lines; no OCR),"Paste invoice lines (description, value), confirm each matched tariff line, and read the total saving.","Exporters, importers, brokers"
+G8,Missed savings finder on past shipments,Goods,Live (CSV upload),"Upload a CSV of past shipments (HS code, value, whether CEPA was claimed) to see unclaimed savings.","Accountants, exporters"
+G9,"Restricted goods, anti-dumping, safeguard and countervailing alerts",Goods,Partial (prohibited and excluded flags and petroleum levy; other alerts need data),"Open the alerts list to see prohibited, excluded and partly verified lines. Trade-remedy alerts load as verified data is added.","Exporters, importers, brokers"
+G10,"Licences, standards, labelling, halal and health permits",Goods,Shell (data to load),"Select the confirmed line to see the licences, standards, labelling, halal and health permits that apply.","Exporters, importers"
+G11,Pharmaceutical approval guide,Goods,Shell (data to load),Search a medicine to see the approval steps under the CEPA pharmaceutical arrangements.,Pharma exporters
+G12,Opportunity finder,Goods,Live (ranking from the sample),Open the opportunity finder for products ranked by trade size and duty cut.,"Exporters, start-ups"
+S1,Search by service sector or activity,Services,Shell (data to load from the services annexes),"In Services, search by sector or activity, for example computer services.",Services firms
+S2,Market access commitments,Services,Shell (data to load),"Open a sector to read what market access each country commits to, mode by mode.",Services firms
+S3,Ownership rules,Services,Shell (data to load),Open a sector to read foreign ownership limits and when 100% ownership is allowed.,"Services firms, investors"
+S4,Professional mobility and visa provisions,Services,Shell (data to load),Choose a role and stay length to read the mobility and visa provisions.,"Professionals, HR teams"
+S5,Guided check: can my firm or staff work there,Services,Shell (logic ready; needs S2 to S4 data),"Answer a few questions about the firm and the staff to get yes, no or more information needed.",Services firms
+E1,Product rules of origin,Check eligibility,Live,"In Check eligibility, pick the product to read its origin rule in plain words.","Exporters, suppliers"
+E2,Guided pass or fail check,Check eligibility,Live,"Answer the guided questions (wholly obtained, classification change, direct shipment) to get pass, fail or cannot decide.","Exporters, suppliers"
+E3,"Value addition, tariff classification change, de minimis and direct transport tests",Check eligibility,Live (de minimis and direct transport as user confirmations),"Enter FOB value and the value of materials to run the value-addition test, plus the classification change and 10% de minimis tests.","Exporters, accountants"
+E4,Gap to qualify,Check eligibility,Live,"If the product fails, read the gap: what is short and by how much, and what to change.","Exporters, suppliers"
+E5,Supplier confirmation link,Check eligibility,Live (message text),Copy or open the ready message that asks a supplier to confirm origin details in writing.,"Importers, exporters"
+P1,Customs document checklist,CEPA Passport,Partial (origin documents live; other customs documents need data),"In CEPA Passport, tick off the before-shipping, at-clearance and after-clearance document lists.","Exporters, brokers"
+P2,Certificate of origin guide: where to apply and validity,CEPA Passport,Partial (validity and fields live; issuing authorities to add),"Read the proof of origin guide: required fields, 12-month validity and who issues it.",Exporters
+P3,Draft certificate details,CEPA Passport,Live,"Fill the short form to get a draft of the proof of origin boxes, including the 6-digit HS code and origin criterion.","Exporters, brokers"
+P4,Certificate validity tracker,CEPA Passport,Live,Enter the issue date to see the expiry date and the days left.,"Exporters, importers"
+P5,Pre-shipment checks,CEPA Passport,Live,Work through the pre-shipment checklist before the cargo leaves.,"Exporters, brokers"
+P6,Post-clearance checks and record keeping,CEPA Passport,Live,Use the after-clearance list for the 5-year record period and the 10-working-day reply to verification requests.,"Importers, brokers"
+P7,One-page report with download and share,CEPA Passport,Live (HTML download),Download the one-page report from the Goods tab and share the file with your team or broker.,All users
+T1,"Import duties and taxes: India basic duty, surcharge, AIDC and IGST; Oman customs duty, excise and VAT",Tax and invoicing,Partial (duty from data; other rates user-entered),"In Tax and invoicing, pick a line and enter the extra rates asked. India: basic duty, AIDC, surcharge, IGST. Oman: duty, excise, VAT.","Importers, accountants"
+T2,"Calculator for cost, recoverable credit and cash paid",Tax and invoicing,Live,"Tick whether the import tax is recoverable to see the cost, the credit and the cash paid separately.","Accountants, importers"
+T3,Full landed cost including freight,Tax and invoicing,Live,Add extra freight not in CIF to see the full landed cost.,"Importers, accountants"
+T4,"GST and VAT on services: place of supply, zero-rating, reverse charge",Tax and invoicing,Shell (data to load),"Choose a service and the parties to see place of supply, zero-rating and reverse charge outcomes.","Services firms, accountants"
+T5,Oman withholding tax,Tax and invoicing,Shell (data to load),Choose the payment type to see whether Oman withholding tax applies and at what rate.,Accountants
+T6,"E-invoicing applicability and invoice fields, India and Oman",Tax and invoicing,Shell (data to load),Enter business details to see whether e-invoicing applies and which invoice fields are required in India and Oman.,"Accountants, finance teams"
+T7,Export duties,Tax and invoicing,Partial (petroleum levy table live; other goods not verified),"Read the export-duty table. It currently holds India's fortnightly levy on petrol, diesel and ATF with notification numbers and dates.","Exporters, accountants"
+T8,Export benefits,Tax and invoicing,Shell (data to load),"Pick the product and scheme to see export benefits such as drawback, RoDTEP, Advance Authorisation, EPCG and zero-rating.","Exporters, accountants"
+B1,Export or set up comparison with profit and payback,Business hub,Live,"In Business hub, enter price, volumes, costs and set-up cost to compare exporting with setting up locally, with profit and payback.",Business owners
+B2,Starting a business in Oman or India,Business hub,Shell (data to load),Choose the country and business type to read the set-up steps.,Entrepreneurs
+B3,Tax and double taxation treaty guide,Business hub,Shell (data to load),Open the tax guide to see how the double taxation treaty affects a business.,"Accountants, investors"
+B4,RBI overseas investment checklist,Business hub,Shell (data to load),Work through the checklist for overseas investment by an Indian entity.,Indian investors
+B5,My CEPA roadmap,Business hub,Live,Tick your goals to get a step-by-step CEPA roadmap.,Small businesses
+B6,Change alerts,Business hub,Partial (watch list; no push),Add a product or rule to your watch list to be told when it changes.,All users
+B7,Embassy insights dashboard,Business hub,Partial (session counters),Open the insights page to see anonymous counts of what users search and report.,"Embassy, Chapter"
+B8,Transfer pricing and customs valuation alerts,Business hub,Shell (data to load),Choose a transaction type to see transfer pricing and customs valuation alerts.,Finance teams
+B9,"Freight, Incoterms and exchange rate comparison",Business hub,Live (user-entered),Enter two freight quotes and your Incoterm to compare landed prices and currency effects.,"Importers, exporters"
+B10,Non-tariff barrier reporting,Business hub,Live (local log),"Describe a barrier you met at the border and submit it, without personal details.","Exporters, importers"
+B11,Advance ruling guidance,Business hub,Shell (data to load),Read how to apply for an advance ruling on origin or classification.,"Exporters, brokers"
+B12,Startup Launchpad: opportunity score,Business hub,Live (sample data),"Pick a product, rate demand and margin, and read the opportunity score that also uses duty benefit and origin-rule ease.",Start-ups
+B13,GI product directory for India and Oman,Business hub,Shell (data to load),Browse the directory of geographical-indication products from India and Oman.,"Start-ups, exporters"
+B14,Startup support guide: Startup India (DPIIT) and Oman Riyada,Business hub,Shell (data to load),Answer a few questions to see Startup India (DPIIT) and Oman Riyada support you may qualify for.,Start-ups
+B15,GI tag checker,Business hub,Shell (data to load),"Search a product to see its GI status, home region, registry and authorised users.","Producers, exporters"
+B16,GI export guide,Business hub,Shell (data to load),"Pick a GI product to see its HS code, CEPA duty, origin rule, labelling and proof of authenticity.","Producers, exporters"
+B17,GI registration guide,Business hub,Shell (data to load),Follow the steps to apply as an authorised user in India or to protect a GI in Oman.,"Producers, start-ups"

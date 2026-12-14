@@ -16,7 +16,9 @@ from typing import Optional
 
 import pandas as pd
 
-DATA_DIR = Path(__file__).parent / "data"
+_HERE = Path(__file__).parent
+# Use the data/ folder if it exists; otherwise read the CSV files sitting next to the code.
+DATA_DIR = _HERE / "data" if (_HERE / "data" / "exports.csv").exists() else _HERE
 AS_OF = "14 December 2026"
 DISCLAIMER = "Demonstration only, not legal, tax or customs advice."
 
