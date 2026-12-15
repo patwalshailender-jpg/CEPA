@@ -9,9 +9,14 @@ LANGS = {"English": "en", "العربية": "ar", "हिन्दी": "hi"}
 
 STR = {
     "en": {
+        "tab_overview": "Overview", "pick_goods": "Pick a product (type to search)", "pick_services": "Pick a service sector",
+        "settings": "Settings", "summary": "In plain words", "official_links": "Official sources", "open": "Open",
+        "step_find": "Find", "step_duty": "Duty", "step_qualify": "Qualify", "step_file": "File",
+        "pick_prompt": "Pick a product above to see its duty, origin rule, documents and tax in every tab.",
+        "search_words": "Search in words", "guide_note": "Basic summary and official sources",
         "app": "CEPA Finder", "tagline": "What the India-Oman CEPA can save you, whether you qualify, and what to file",
         "dir_label": "Direction", "i2o": "India to Oman", "o2i": "Oman to India",
-        "tab_concept": "Concept note", "tab_goods": "Goods", "tab_services": "Services",
+        "tab_concept": "Concept note", "tab_goods": "Product or service", "tab_services": "Services",
         "tab_elig": "Check eligibility", "tab_pass": "CEPA Passport", "tab_tax": "Tax and invoicing",
         "tab_hub": "Business hub", "tab_help": "Sources and help", "tab_admin": "Admin",
         "search": "Search a product or an HS code", "search_ph": "For example: rice, polyethylene, 271012",
@@ -30,9 +35,14 @@ STR = {
         "hub_empty": "This guide needs verified content. It is listed in the feature registry as a data-to-load item.",
     },
     "ar": {
+        "tab_overview": "نظرة عامة", "pick_goods": "اختر منتجاً (اكتب للبحث)", "pick_services": "اختر قطاع خدمات",
+        "settings": "الإعدادات", "summary": "بكلمات بسيطة", "official_links": "المصادر الرسمية", "open": "فتح",
+        "step_find": "ابحث", "step_duty": "الرسوم", "step_qualify": "الأهلية", "step_file": "المستندات",
+        "pick_prompt": "اختر منتجاً أعلاه لعرض رسومه وقاعدة المنشأ والمستندات والضرائب في كل تبويب.",
+        "search_words": "ابحث بالكلمات", "guide_note": "ملخص مبسط والمصادر الرسمية",
         "app": "باحث سيبا", "tagline": "ما الذي توفره اتفاقية الشراكة الاقتصادية الشاملة بين الهند وعُمان، وهل تستحق الاستفادة منها، وما المستندات المطلوبة",
         "dir_label": "الاتجاه", "i2o": "من الهند إلى عُمان", "o2i": "من عُمان إلى الهند",
-        "tab_concept": "مذكرة المفهوم", "tab_goods": "السلع", "tab_services": "الخدمات",
+        "tab_concept": "مذكرة المفهوم", "tab_goods": "المنتج أو الخدمة", "tab_services": "الخدمات",
         "tab_elig": "فحص الأهلية", "tab_pass": "جواز السيبا", "tab_tax": "الضرائب والفوترة",
         "tab_hub": "مركز الأعمال", "tab_help": "المصادر والمساعدة", "tab_admin": "الإدارة",
         "search": "ابحث عن منتج أو رمز النظام المنسق", "search_ph": "مثال: أرز، بولي إيثيلين، 271012",
@@ -51,9 +61,14 @@ STR = {
         "hub_empty": "يحتاج هذا الدليل إلى محتوى موثق. وهو مدرج في سجل الميزات ضمن بنود البيانات المطلوب تحميلها.",
     },
     "hi": {
+        "tab_overview": "अवलोकन", "pick_goods": "उत्पाद चुनें (खोजने के लिए लिखें)", "pick_services": "सेवा क्षेत्र चुनें",
+        "settings": "सेटिंग", "summary": "सरल शब्दों में", "official_links": "आधिकारिक स्रोत", "open": "खोलें",
+        "step_find": "खोजें", "step_duty": "शुल्क", "step_qualify": "पात्रता", "step_file": "दस्तावेज़",
+        "pick_prompt": "हर टैब में शुल्क, उत्पत्ति नियम, दस्तावेज़ और कर देखने के लिए ऊपर उत्पाद चुनें।",
+        "search_words": "शब्दों में खोजें", "guide_note": "संक्षिप्त सारांश और आधिकारिक स्रोत",
         "app": "सेपा फाइंडर", "tagline": "भारत-ओमान सेपा से आपको कितनी बचत हो सकती है, क्या आप पात्र हैं और कौन से दस्तावेज़ चाहिए",
         "dir_label": "दिशा", "i2o": "भारत से ओमान", "o2i": "ओमान से भारत",
-        "tab_concept": "संकल्पना नोट", "tab_goods": "वस्तुएँ", "tab_services": "सेवाएँ",
+        "tab_concept": "संकल्पना नोट", "tab_goods": "उत्पाद या सेवा", "tab_services": "सेवाएँ",
         "tab_elig": "पात्रता जाँच", "tab_pass": "सेपा पासपोर्ट", "tab_tax": "कर और बिलिंग",
         "tab_hub": "व्यापार केंद्र", "tab_help": "स्रोत और सहायता", "tab_admin": "प्रशासन",
         "search": "उत्पाद या एचएस कोड खोजें", "search_ph": "उदाहरण: चावल, पॉलीएथिलीन, 271012",
@@ -76,3 +91,11 @@ STR = {
 
 def t(lang: str, key: str) -> str:
     return STR.get(lang, STR["en"]).get(key) or STR["en"].get(key, key)
+
+
+STR["en"].update({"tab_compare": "Compare", "working_on": "Working on (the tabs follow this item)", "pick_goods": "Pick goods (up to 5 in total)", "pick_services": "Pick services",
+                  "pick_prompt": "Pick a product or a service above to see its duty or rules, origin, documents and tax in every tab."})
+STR["hi"].update({"tab_compare": "तुलना", "working_on": "जिस पर काम कर रहे हैं (टैब इसी को दिखाते हैं)", "pick_goods": "वस्तुएँ चुनें (कुल अधिकतम 5)", "pick_services": "सेवाएँ चुनें",
+                  "pick_prompt": "ऊपर कोई वस्तु या सेवा चुनें; हर टैब में उसका शुल्क या नियम, मूल, दस्तावेज़ और कर दिखेंगे।"})
+STR["ar"].update({"tab_compare": "مقارنة", "working_on": "العنصر قيد العمل (تتبعه التبويبات)", "pick_goods": "اختر السلع (حتى 5 في المجموع)", "pick_services": "اختر الخدمات",
+                  "pick_prompt": "اختر منتجاً أو خدمة أعلاه لترى الرسوم أو القواعد والمنشأ والمستندات والضرائب في كل تبويب."})

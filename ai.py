@@ -1,6 +1,6 @@
 """Optional AI layer (Google Gemini free tier through its REST API).
 
-Rules (see MASTER_PROMPT.md):
+Rules:
 - The model never sets a rate. It may (1) rank candidate tariff lines that code has already
   retrieved, and (2) phrase an answer from ONE retrieved record.
 - Every model output is checked in code before display. If a check fails, or no key is set,

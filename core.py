@@ -42,7 +42,11 @@ def load_data(data_dir: Path = DATA_DIR) -> dict[str, pd.DataFrame]:
     exp = pd.read_csv(data_dir / "exports.csv", dtype={"hs6": str})
     reg = pd.read_csv(data_dir / "feature_registry.csv")
     lev = pd.read_csv(data_dir / "petroleum_levy.csv")
-    return {"imports": imp, "exports": exp, "features": reg, "levy": lev}
+    out = {"imports": imp, "exports": exp, "features": reg, "levy": lev}
+    for name, fname in (("services", "services"), ("services_in", "services_india"), ("guides", "guides"), ("guide_reviews", "guide_reviews")):
+        f = data_dir / f"{fname}.csv"
+        out[name] = pd.read_csv(f, keep_default_na=False, na_values=[""]) if f.exists() else pd.DataFrame()
+    return out
 
 
 def frame_for(data: dict, direction: str) -> pd.DataFrame:
@@ -444,3 +448,56 @@ def validate_upload(df: pd.DataFrame, kind: str) -> list[str]:
     if df["source"].isna().any() or df["as_of"].isna().any():
         errs.append("Every row needs a source and an as-of date")
     return errs
+
+
+# --------------------------------------------------------------------------- picker labels and categories
+def item_label(row) -> str:
+    return f"{row['hs6']}  ·  {row['product']}"
+
+
+def category_of(view: "RateView") -> str:
+    """One word used for colour and counts: removed, phased, excluded, prohibited, check."""
+    return {"full": "removed", "phased": "phased", "none": "excluded", "blocked": "prohibited", "check": "check"}.get(view.benefit, "check")
+
+
+# --------------------------------------------------------------------------- services (Oman Annex 8B, Indian suppliers into Oman)
+def equity_limit_pct(text) -> Optional[float]:
+    """'Up to 70%' -> 70.0; text that holds no single figure -> None."""
+    if text is None or (isinstance(text, float) and pd.isna(text)):
+        return None
+    m = re.search(r"up to (\d+)%", str(text), re.I) or re.search(r"not exceeding (\d+) ?%", str(text), re.I) or re.search(r"(\d+)% ceiling", str(text), re.I)
+    return float(m.group(1)) if m else None
+
+
+def check_equity(desired_pct: float, text) -> tuple[str, str]:
+    """Return (verdict, detail) for the share of foreign ownership the user wants."""
+    tx_ = str(text)
+    if tx_.startswith("No limit in the schedule"):
+        return "WITHIN LIMIT", "The schedule sets no ownership limit for this sector. Indian FDI Policy and FEMA rules still apply in addition (horizontal commitment)."
+    if tx_.startswith("Unbound"):
+        return "CANNOT DECIDE", "India has made no commitment for commercial presence in this sector (unbound), so Indian law alone decides. Check the Consolidated FDI Policy and FEMA."
+    if "only by omani" in str(text).lower():
+        return ("WITHIN LIMIT", "Only Omani nationals and Omani-owned enterprises may supply this service; no foreign ownership is allowed.") if desired_pct <= 0 else ("ABOVE LIMIT", "This service is supplied only by Omani nationals and Omani-owned enterprises, so foreign ownership of more than 0% is not allowed.")
+    lim = equity_limit_pct(text)
+    if lim is None:
+        return "CANNOT DECIDE", "The equity limit for this sector was not read; check the schedule."
+    extra = " (only for hospitals of more than 50 beds)" if "50 beds" in str(text) else ""
+    if "restaurants up to 70%" in str(text):
+        extra = " (restaurants up to 70%)"
+    if desired_pct <= lim:
+        return "WITHIN LIMIT", f"Foreign ownership of {desired_pct:g}% is within the scheduled limit of {lim:g}%{extra}."
+    return "ABOVE LIMIT", f"Foreign ownership of {desired_pct:g}% is above the scheduled limit of {lim:g}%{extra}."
+
+
+MOBILITY = {
+    "Business visitor": ("90 days", "For business negotiations or preparatory work, not direct sale of services."),
+    "Employee of a company with a presence in Oman (intra-corporate transferee)": ("2 years, renewable for 2 more (maximum 4 years)", "Limited to 50% of the supplier's personnel; Oman's labour laws also apply."),
+    "Contractual service supplier": ("Up to 2 years, renewable for 2 more (maximum 4 years)", "Employee of a firm outside Oman that has a services contract with an enterprise in Oman."),
+    "Professional (listed sectors only)": ("180 days", "Listed sectors: accounting and auditing, taxation, architecture, engineering, medical and dental, veterinary, nursing and paramedical, computer, research and development, management consulting, construction, education."),
+}
+
+
+MOBILITY_IN = {
+    "Business visitor": ("90 days on a single visit", "For negotiating agreements or sales of goods without direct sales to the public, for establishing investments, or as an advisor; must show proof of nationality and receive no remuneration from a source in India."),
+    "Intra-corporate transferee (manager, executive or specialist)": ("2 years or the period of the contract, whichever is less", "Available in sectors where mode 3 is committed, unless the sector says otherwise; also subject to India's immigration regulations."),
+}

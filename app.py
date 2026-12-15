@@ -8,7 +8,6 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import html
-import io
 import os
 import urllib.parse
 from pathlib import Path
@@ -19,60 +18,104 @@ import streamlit as st
 
 import ai
 import core
-from i18n import LANGS, t
+import trans
+from i18n import t
 
-st.set_page_config(page_title="CEPA Finder", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="CEPA Finder · India-Oman", layout="wide", initial_sidebar_state="collapsed")
 
 # ----------------------------------------------------------------------------- design system
-PALETTE = dict(ink="#10201E", muted="#5B6B68", bg="#F4F7F6", surface="#FFFFFF", line="#DCE5E3",
-               primary="#0E5C57", primary2="#14857D", accent="#E09F3E", danger="#B3261E", ok="#1B7F4B", warn="#B7791F")
+C = dict(navy="#0B1F3A", navy2="#12325C", teal="#0E7C86", teal_l="#E6F4F5", gold="#C9A227", bg="#F4F6FA", ink="#0F172A", muted="#64748B",
+         line="#E2E8F0", ok="#15803D", warn="#B45309", bad="#B91C1C", slate="#475569")
+CAT_COLOR = {"removed": C["ok"], "phased": C["teal"], "excluded": C["slate"], "prohibited": C["bad"], "check": C["warn"]}
+CAT_WORD = {"removed": "Duty removed", "phased": "Phased to zero", "excluded": "Excluded", "prohibited": "Prohibited", "check": "Check the line"}
 
 CSS = f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap');
-:root {{ --ink:{PALETTE['ink']}; --muted:{PALETTE['muted']}; --bg:{PALETTE['bg']}; --surface:{PALETTE['surface']};
-        --line:{PALETTE['line']}; --primary:{PALETTE['primary']}; --primary2:{PALETTE['primary2']}; --accent:{PALETTE['accent']};
-        --danger:{PALETTE['danger']}; --ok:{PALETTE['ok']}; --warn:{PALETTE['warn']}; }}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Arabic:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap');
+:root {{ --navy:{C['navy']}; --navy2:{C['navy2']}; --teal:{C['teal']}; --tealL:{C['teal_l']}; --gold:{C['gold']}; --bg:{C['bg']}; --ink:{C['ink']};
+        --muted:{C['muted']}; --line:{C['line']}; --ok:{C['ok']}; --warn:{C['warn']}; --bad:{C['bad']}; }}
 html, body, [class*="css"], .stApp {{ font-family:'Inter','Noto Sans Arabic','Noto Sans Devanagari',system-ui,sans-serif; color:var(--ink); }}
-.stApp {{ background:var(--bg); }}
+.stApp {{ background:
+    radial-gradient(1100px 520px at 92% -8%, rgba(14,124,134,.13), transparent 62%),
+    radial-gradient(900px 480px at -8% 4%, rgba(18,50,92,.11), transparent 60%),
+    linear-gradient(180deg,#F8FAFD 0%,#EDF1F7 55%,#E8EEF5 100%); background-attachment:fixed; }}
+.stApp:before {{ content:""; position:fixed; left:0; right:0; top:0; height:5px; z-index:99; background:linear-gradient(90deg,#0B1F3A,#0E7C86 55%,#C9A227); }}
+.st-key-cmdbar {{ background:rgba(255,255,255,.92); border:1px solid var(--line); border-radius:20px; padding:14px 18px 8px 18px; box-shadow:0 10px 30px rgba(11,31,58,.08); backdrop-filter:blur(6px); margin-bottom:10px; }}
+.st-key-cmdbar [data-testid="stExpander"] {{ border:none; background:transparent; }}
+.selbar {{ display:flex; flex-wrap:wrap; align-items:center; gap:14px; background:#fff; border:1px solid var(--line); border-left:6px solid var(--teal); border-radius:16px; padding:12px 18px; margin:6px 0 14px 0; box-shadow:0 6px 18px rgba(11,31,58,.06); animation:fadeUp .35s ease both; }}
+.selbar .k {{ font-size:.7rem; text-transform:uppercase; letter-spacing:.09em; color:var(--muted); font-weight:700; }}
+.selbar .big {{ font-weight:800; font-size:1.05rem; letter-spacing:-.01em; }}
+.selbar .sep {{ width:1px; align-self:stretch; background:var(--line); }}
+.basket {{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 8px 2px; }}
+.basket .k {{ font-size:.72rem; text-transform:uppercase; letter-spacing:.09em; color:var(--muted); font-weight:700; margin-right:6px; }}
+.bchip {{ background:#fff; border:1px solid var(--line); border-radius:999px; padding:4px 12px; font-size:.82rem; color:#334155; }}
+.bchip.on {{ background:var(--navy); color:#fff; border-color:var(--navy); }}
 #MainMenu, footer, header[data-testid="stHeader"] {{ visibility:hidden; height:0; }}
-.block-container {{ padding-top:1.2rem; padding-bottom:3rem; max-width:1180px; }}
-.hero {{ background:linear-gradient(135deg,#0B3F3C 0%,#0E5C57 55%,#14857D 100%); color:#fff; border-radius:22px; padding:28px 32px;
-        position:relative; overflow:hidden; box-shadow:0 14px 34px rgba(14,92,87,.22); margin-bottom:18px; }}
-.hero:before {{ content:""; position:absolute; right:-60px; top:-60px; width:260px; height:260px; border-radius:50%;
-        background:radial-gradient(circle at 30% 30%, rgba(224,159,62,.55), rgba(224,159,62,0) 70%); }}
-.hero h1 {{ font-size:2.1rem; margin:0 0 4px 0; letter-spacing:-.02em; font-weight:700; color:#fff; }}
-.hero p {{ margin:0; font-size:1.02rem; opacity:.92; max-width:760px; }}
-.chips {{ margin-top:14px; display:flex; flex-wrap:wrap; gap:8px; }}
-.chip {{ background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28); padding:5px 12px; border-radius:999px; font-size:.82rem; }}
-.card {{ background:var(--surface); border:1px solid var(--line); border-radius:18px; padding:20px 22px; box-shadow:0 2px 10px rgba(16,32,30,.05); margin-bottom:14px; }}
-.card h3 {{ margin:0 0 4px 0; font-size:1.25rem; }}
-.kpi {{ background:linear-gradient(180deg,#fff,#F7FAF9); border:1px solid var(--line); border-radius:16px; padding:14px 16px; height:100%; }}
-.kpi .l {{ color:var(--muted); font-size:.78rem; text-transform:uppercase; letter-spacing:.06em; }}
-.kpi .v {{ font-size:1.5rem; font-weight:700; margin-top:2px; }}
-.kpi .s {{ color:var(--muted); font-size:.82rem; margin-top:2px; }}
-.badge {{ display:inline-block; padding:3px 11px; border-radius:999px; font-size:.78rem; font-weight:600; color:#fff; margin-right:6px; }}
-.b-A {{ background:var(--ok); }} .b-B {{ background:var(--primary2); }} .b-C {{ background:var(--warn); }}
-.b-E {{ background:var(--danger); }} .b-X {{ background:#64748B; }} .b-grey {{ background:#94A3B8; }}
-.note {{ border-left:4px solid var(--accent); background:#FFF8EC; padding:10px 14px; border-radius:8px; margin:8px 0; font-size:.92rem; }}
-.note.bad {{ border-color:var(--danger); background:#FDEEEC; }} .note.good {{ border-color:var(--ok); background:#EAF6EF; }}
+.block-container {{ padding-top:.9rem; padding-bottom:3rem; max-width:1240px; }}
+@keyframes fadeUp {{ from {{ opacity:0; transform:translateY(8px); }} to {{ opacity:1; transform:none; }} }}
+@keyframes glow {{ 0%,100% {{ opacity:.55; }} 50% {{ opacity:.9; }} }}
+.brandbar {{ display:flex; align-items:center; gap:12px; padding:4px 2px 10px 2px; }}
+.brandbar .name {{ font-weight:800; font-size:1.25rem; letter-spacing:-.02em; color:var(--navy); }}
+.brandbar .sub {{ color:var(--muted); font-size:.82rem; margin-top:-2px; }}
+.hero {{ background:linear-gradient(120deg,#0B1F3A 0%,#12325C 48%,#0E7C86 100%); color:#fff; border-radius:24px; padding:28px 34px; position:relative; overflow:hidden;
+        box-shadow:0 18px 40px rgba(11,31,58,.22); margin-bottom:16px; animation:fadeUp .5s ease both; }}
+.hero:before {{ content:""; position:absolute; right:-80px; top:-90px; width:320px; height:320px; border-radius:50%;
+        background:radial-gradient(circle at 35% 35%, rgba(201,162,39,.65), rgba(201,162,39,0) 68%); animation:glow 6s ease-in-out infinite; }}
+.hero:after {{ content:""; position:absolute; left:-60px; bottom:-120px; width:380px; height:380px; border-radius:50%; background:radial-gradient(circle, rgba(14,124,134,.55), rgba(14,124,134,0) 70%); }}
+.hero h1 {{ font-size:2.15rem; margin:0 0 6px 0; letter-spacing:-.03em; font-weight:800; color:#fff; position:relative; z-index:1; }}
+.hero p {{ margin:0; font-size:1.04rem; opacity:.92; max-width:780px; position:relative; z-index:1; }}
+.chips {{ margin-top:16px; display:flex; flex-wrap:wrap; gap:8px; position:relative; z-index:1; }}
+.chip {{ background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.26); padding:5px 13px; border-radius:999px; font-size:.8rem; backdrop-filter:blur(4px); }}
+.panel {{ background:#fff; border:1px solid var(--line); border-radius:20px; padding:16px 18px 6px 18px; box-shadow:0 6px 22px rgba(15,23,42,.06); margin-bottom:12px; }}
+.card {{ background:#fff; border:1px solid var(--line); border-radius:20px; padding:20px 24px; box-shadow:0 4px 16px rgba(15,23,42,.05); margin-bottom:14px; animation:fadeUp .45s ease both; }}
+.card:hover {{ box-shadow:0 10px 28px rgba(15,23,42,.09); }}
+.card h3 {{ margin:0 0 4px 0; font-size:1.3rem; letter-spacing:-.02em; }}
+.card .hs {{ color:var(--muted); font-weight:500; }}
+.kpi {{ background:#fff; border:1px solid var(--line); border-top:4px solid var(--teal); border-radius:16px; padding:14px 16px; height:100%; animation:fadeUp .5s ease both; }}
+.kpi.gold {{ border-top-color:var(--gold); }} .kpi.navy {{ border-top-color:var(--navy); }}
+.kpi .l {{ color:var(--muted); font-size:.74rem; text-transform:uppercase; letter-spacing:.08em; font-weight:600; }}
+.kpi .v {{ font-size:1.55rem; font-weight:800; margin-top:4px; letter-spacing:-.02em; line-height:1.15; }}
+.kpi .s {{ color:var(--muted); font-size:.82rem; margin-top:4px; }}
+.badge {{ display:inline-block; padding:4px 12px; border-radius:999px; font-size:.76rem; font-weight:700; color:#fff; margin-right:6px; letter-spacing:.02em; }}
+.note {{ border-left:4px solid var(--gold); background:#FFFBEB; padding:10px 14px; border-radius:10px; margin:8px 0; font-size:.92rem; }}
+.note.bad {{ border-color:var(--bad); background:#FEF2F2; }} .note.good {{ border-color:var(--ok); background:#F0FDF4; }} .note.info {{ border-color:var(--teal); background:var(--tealL); }}
+.summary {{ background:linear-gradient(180deg,#F3FAFB,#fff); border:1px solid #CDE7EA; border-radius:16px; padding:16px 20px; margin:10px 0 6px 0; font-size:1.02rem; line-height:1.6; }}
+.summary .t {{ font-size:.74rem; text-transform:uppercase; letter-spacing:.08em; color:var(--teal); font-weight:700; margin-bottom:4px; }}
 .src {{ color:var(--muted); font-size:.8rem; margin-top:8px; }}
-.disc {{ text-align:center; color:var(--muted); font-size:.8rem; margin-top:22px; }}
-.stTabs [data-baseweb="tab-list"] {{ gap:4px; background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:5px; flex-wrap:wrap; }}
-.stTabs [data-baseweb="tab"] {{ border-radius:10px; padding:8px 14px; height:auto; font-weight:600; }}
-.stTabs [aria-selected="true"] {{ background:var(--primary); color:#fff !important; }}
+.disc {{ text-align:center; color:var(--muted); font-size:.8rem; margin-top:26px; }}
+.stepper {{ display:flex; gap:8px; margin:6px 0 14px 0; flex-wrap:wrap; }}
+.step {{ flex:1; min-width:120px; background:#fff; border:1px solid var(--line); border-radius:14px; padding:10px 14px; display:flex; align-items:center; gap:10px; font-weight:600; color:var(--muted); }}
+.step .n {{ width:26px; height:26px; border-radius:50%; background:#E2E8F0; color:#475569; display:flex; align-items:center; justify-content:center; font-size:.8rem; font-weight:700; }}
+.step.on {{ color:var(--navy); border-color:var(--teal); box-shadow:0 4px 12px rgba(14,124,134,.15); }} .step.on .n {{ background:var(--teal); color:#fff; }}
+.guide {{ background:#fff; border:1px solid var(--line); border-radius:18px; padding:16px 18px; height:100%; margin-bottom:12px; animation:fadeUp .45s ease both; }}
+.guide .r {{ display:inline-block; background:var(--tealL); color:var(--teal); border-radius:8px; padding:2px 9px; font-size:.74rem; font-weight:700; margin-bottom:6px; }}
+.guide h4 {{ margin:0 0 6px 0; font-size:1.02rem; }} .guide p {{ margin:0 0 10px 0; color:#334155; font-size:.92rem; line-height:1.5; }}
+.stTabs [role="tablist"] {{ gap:6px; background:#fff; border:1px solid var(--line); border-radius:16px; padding:6px; flex-wrap:wrap; box-shadow:0 6px 18px rgba(11,31,58,.06); }}
+.stTabs [data-testid="stTab"] {{ border-radius:11px; padding:10px 16px !important; height:auto; font-weight:600; color:#334155; }}
+.stTabs [data-testid="stTab"]:hover {{ background:#EEF4F7; }}
+.stTabs [data-testid="stTab"][aria-selected="true"] {{ background:linear-gradient(120deg,var(--navy),var(--navy2)); color:#fff !important; box-shadow:0 4px 12px rgba(11,31,58,.25); }}
+.stTabs [data-testid="stTab"][aria-selected="true"] p {{ color:#fff !important; }}
 .stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] {{ display:none; }}
-div[data-testid="stMetric"] {{ background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:10px 14px; }}
-.stButton>button, .stDownloadButton>button {{ border-radius:12px; font-weight:600; border:1px solid var(--primary); }}
-@media (max-width: 640px) {{ .hero {{ padding:20px; }} .hero h1 {{ font-size:1.6rem; }} .block-container {{ padding-left:.8rem; padding-right:.8rem; }} }}
+[data-testid="stExpander"] {{ background:#fff; border:1px solid var(--line) !important; border-radius:14px !important; box-shadow:0 3px 10px rgba(11,31,58,.04); }}
+[data-testid="stPlotlyChart"] {{ background:#fff; border:1px solid var(--line); border-radius:16px; padding:6px; box-shadow:0 3px 10px rgba(11,31,58,.04); }}
+[data-testid="stDataFrame"] {{ border:1px solid var(--line); border-radius:12px; overflow:hidden; }}
+div[data-testid="stMetric"] {{ background:#fff; border:1px solid var(--line); border-radius:16px; padding:12px 16px; }}
+.stButton>button, .stDownloadButton>button, .stLinkButton>a {{ border-radius:12px; font-weight:600; }}
+.stButton>button[kind="primary"] {{ background:var(--teal); border-color:var(--teal); }}
+div[data-baseweb="select"]>div, .stTextInput input, .stNumberInput input, .stTextArea textarea {{ border-radius:12px !important; }}
+@media (max-width: 700px) {{ .hero {{ padding:20px; }} .hero h1 {{ font-size:1.6rem; }} .block-container {{ padding-left:.8rem; padding-right:.8rem; }} .kpi .v {{ font-size:1.3rem; }} }}
 </style>
 """
-RTL_CSS = "<style>.stApp, [data-testid='stAppViewContainer'] {direction:rtl;} .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp li {text-align:right;} .hero:before{right:auto;left:-60px;}</style>"
-
+RTL_CSS = "<style>.stApp, [data-testid='stAppViewContainer'] {direction:rtl;} .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp li {text-align:right;} .hero:before{right:auto;left:-80px;} .kpi{text-align:right;}</style>"
 st.markdown(CSS, unsafe_allow_html=True)
 
+LOGO = """<svg width="42" height="42" viewBox="0 0 42 42" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#12325C"/><stop offset="1" stop-color="#0E7C86"/></linearGradient></defs><rect width="42" height="42" rx="12" fill="url(#g)"/>
+<path d="M9 24c4-9 8-9 12 0s8 9 12 0" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="9" cy="24" r="2.6" fill="#C9A227"/><circle cx="33" cy="24" r="2.6" fill="#C9A227"/>
+<path d="M13 13h16" stroke="#fff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/></svg>"""
 
-# ----------------------------------------------------------------------------- state and data
+
+# ----------------------------------------------------------------------------- data and helpers
 @st.cache_data(show_spinner=False)
 def _data():
     return core.load_data()
@@ -81,9 +124,20 @@ def _data():
 DATA = _data()
 LOG_DIR = Path(os.environ.get("CEPA_LOG_DIR", "logs"))
 
+LINKS = {
+    "I2O": [("Oman Customs Tariff 2026 (IND column)", "https://www.customs.gov.om/media/gmglqkjb/2026-4.pdf"),
+            ("CEPA goods schedule of Oman (Annex 2B)", "https://www.commerce.gov.in/files/2025-12/17062025_Final-2B-Oman-Goods-Schedule-Clean-uploaded.pdf"),
+            ("Origin rules: Notification 48/2026 (Gazette of India)", "https://egazette.gov.in/WriteReadData/2026/272953.pdf"),
+            ("India trade data (TradeStat)", "https://tradestat.commerce.gov.in/ftspcc/export_commodity_wise")],
+    "O2I": [("India's concessions: Notification 20/2026 (private copy)", "https://sjexim.services/wp-content/uploads/2026/06/cst-20-2026.pdf"),
+            ("CEPA goods schedule of India (Annex 2A)", "https://www.commerce.gov.in/files/2025-12/17062025_Final-Updated_2A-India-Goods-Schedule-Cleanv2-uploaded.pdf"),
+            ("Origin rules: Notification 48/2026 (Gazette of India)", "https://egazette.gov.in/WriteReadData/2026/272953.pdf"),
+            ("India trade data (TradeStat)", "https://tradestat.commerce.gov.in/ftspcc/export_commodity_wise")],
+}
+
 
 def log_event(kind: str, text: str = "") -> None:
-    """Anonymous local log: no names, no uploaded content. Used for error reports and the insights view."""
+    """Anonymous local log: no names, no uploaded content."""
     try:
         LOG_DIR.mkdir(exist_ok=True)
         p = LOG_DIR / "events.csv"
@@ -102,20 +156,44 @@ def count_event(kind: str) -> None:
     st.session_state["counts"][kind] = st.session_state["counts"].get(kind, 0) + 1
 
 
-# sidebar: language, currency and user-entered rates
-with st.sidebar:
-    lang_label = st.selectbox("Language / اللغة / भाषा", list(LANGS.keys()), index=0)
-    L = LANGS[lang_label]
-    cur = st.selectbox(t(L, "currency"), ["USD", "OMR", "INR"], index=0)
-    omr_per_usd = st.number_input(t(L, "rate_omr"), min_value=0.0, value=0.3845, step=0.0001, format="%.4f",
-                                  help="Official peg, editable. Check before relying on it.")
-    inr_per_usd = st.number_input(t(L, "rate_inr"), min_value=0.0, value=0.0, step=0.1,
-                                  help="Enter today's rate. The tool does not assume one.")
-    key = ai.get_key()
-    use_ai = st.toggle("AI assist", value=bool(key), disabled=not key,
-                       help="Uses the Gemini free tier. It only suggests lines and rephrases stored records.")
-    st.caption(t(L, "disclaimer"))
+def style_fig(fig: go.Figure, height: int = 340, title: str | None = None) -> go.Figure:
+    title = trans.tx(title, L) if title else title
+    if fig.layout.xaxis.title.text:
+        fig.update_xaxes(title_text=trans.tx(fig.layout.xaxis.title.text, L))
+    if fig.layout.yaxis.title.text:
+        fig.update_yaxes(title_text=trans.tx(fig.layout.yaxis.title.text, L))
+    fig.update_layout(height=height, margin=dict(l=10, r=10, t=48 if title else 16, b=10), plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
+                      font=dict(family="Inter, sans-serif", color=C["ink"]), title=dict(text=title, font=dict(size=15)) if title else None,
+                      hoverlabel=dict(bgcolor="white", font_size=13))
+    fig.update_xaxes(showgrid=False, linecolor=C["line"])
+    fig.update_yaxes(gridcolor="#EEF2F7", zeroline=False)
+    return fig
 
+
+# apply a pending selection (set by a click) before widgets are built
+if "_pending" in st.session_state:
+    for k, v in st.session_state.pop("_pending").items():
+        st.session_state[k] = v
+
+# ----------------------------------------------------------------------------- top bar and settings
+trans.install()
+LANG_BTNS = {"English": "en", "हिन्दी": "hi", "العربية": "ar"}
+b1, b2, b3 = st.columns([4, 2.4, 1.4])
+with b2:
+    lang_label = st.segmented_control("Language", list(LANG_BTNS), default="English", key="lang_ctl", label_visibility="collapsed") or "English"
+L = LANG_BTNS[lang_label]
+st.session_state["_L"] = L
+with b3:
+    with st.popover(t(L, "settings"), width="stretch"):
+        cur = st.selectbox(t(L, "currency"), ["USD", "OMR", "INR"], index=0, key="cur")
+        omr_per_usd = st.number_input(t(L, "rate_omr"), min_value=0.0, value=0.3845, step=0.0001, format="%.4f", help="Official peg, editable. Check before relying on it.")
+        inr_per_usd = st.number_input(t(L, "rate_inr"), min_value=0.0, value=0.0, step=0.1, help="Enter today's rate. The tool does not assume one.")
+        key = ai.get_key()
+        use_ai = st.toggle("AI assist", value=bool(key), disabled=not key, help="Uses the Gemini free tier. It only suggests lines and rephrases stored records.")
+        st.caption(t(L, "disclaimer"))
+with b1:
+    st.markdown(f'<div class="brandbar">{LOGO}<div><div class="name">{html.escape(t(L, "app"))} <span style="color:var(--teal)">· India–Oman</span></div>'
+                f'<div class="sub">CEPA duty, origin and documents in one place</div></div></div>', unsafe_allow_html=True)
 if L == "ar":
     st.markdown(RTL_CSS, unsafe_allow_html=True)
 
@@ -124,87 +202,211 @@ def money(usd: float | None) -> str:
     v = core.from_usd(usd, cur, omr_per_usd, inr_per_usd)
     if v is None:
         return "enter the INR rate" if cur == "INR" else "n/a"
-    return f"{cur} {v:,.2f}"
+    return f"{cur} {v:,.0f}" if abs(v) >= 1000 else f"{cur} {v:,.2f}"
 
 
 def user_amount_to_usd(amount: float) -> float | None:
     return core.to_usd(amount, cur, omr_per_usd, inr_per_usd)
 
 
-# ----------------------------------------------------------------------------- hero and direction
 st.markdown(
     f"""<div class="hero"><h1>{html.escape(t(L, 'app'))}</h1><p>{html.escape(t(L, 'tagline'))}</p>
-    <div class="chips"><span class="chip">CEPA in force since 1 June 2026</span><span class="chip">India and Oman, both ways</span>
-    <span class="chip">English, Arabic, Hindi</span><span class="chip">Every result shows its source and date</span></div></div>""",
-    unsafe_allow_html=True)
+    <div class="chips"><span class="chip">CEPA in force since 1 June 2026</span><span class="chip">India to Oman and Oman to India</span>
+    <span class="chip">English · العربية · हिन्दी</span><span class="chip">Every result shows its source and date</span></div></div>""", unsafe_allow_html=True)
 
+# ----------------------------------------------------------------------------- global pickers and the basket (up to 5 items)
+MAX_ITEMS = 5
 dir_opts = [t(L, "i2o"), t(L, "o2i")]
-try:
-    chosen = st.segmented_control(t(L, "dir_label"), dir_opts, default=dir_opts[0], key="direction_ctl")
-except Exception:  # older Streamlit
-    chosen = st.radio(t(L, "dir_label"), dir_opts, horizontal=True, key="direction_ctl")
-chosen = chosen or dir_opts[0]
-DIRECTION = "India to Oman" if chosen == dir_opts[0] else "Oman to India"
-FRAME = core.frame_for(DATA, DIRECTION)
+_g_other = {"India to Oman": "pick_India to Oman", "Oman to India": "pick_Oman to India"}
 
-tab_names = [t(L, k) for k in ("tab_concept", "tab_goods", "tab_services", "tab_elig", "tab_pass", "tab_tax", "tab_hub", "tab_help", "tab_admin")]
-T_CONCEPT, T_GOODS, T_SERV, T_ELIG, T_PASS, T_TAX, T_HUB, T_HELP, T_ADMIN = st.tabs(tab_names)
+with st.container(key="cmdbar"):
+    pc1, pc2, pc3 = st.columns([1.6, 2.2, 1.7])
+    with pc1:
+        try:
+            chosen = st.segmented_control(t(L, "dir_label"), dir_opts, default=dir_opts[0], key="direction_ctl")
+        except Exception:
+            chosen = st.radio(t(L, "dir_label"), dir_opts, horizontal=True, key="direction_ctl")
+    chosen = chosen or dir_opts[0]
+    DIRECTION = "India to Oman" if chosen == dir_opts[0] else "Oman to India"
+    FRAME = core.frame_for(DATA, DIRECTION)
+    HOST, HOSTADJ, ANNEX = ("Oman", "Omani", "Annex 8B") if DIRECTION == "India to Oman" else ("India", "Indian", "Annex 8A")
+    SERV = DATA["services"] if DIRECTION == "India to Oman" else DATA["services_in"]
+    MOBS = core.MOBILITY if DIRECTION == "India to Oman" else core.MOBILITY_IN
+    SCHED_URL = ("https://www.commerce.gov.in/files/2025-12/17062025-Final-8B-Oman-Services-Schedule-Clean-uploaded.pdf" if DIRECTION == "India to Oman"
+                 else "https://www.commerce.gov.in/files/2025-12/17062025-Final-8A-India-Service-Schedule-Clean-uploaded.pdf")
+    SERV_LABELS = [f"{r['sector']}  ·  {r['cpc']}" for _, r in SERV.iterrows()] if not SERV.empty else []
+    SV_KEY = f"pick_sv_{DIRECTION}"
+    LABELS = [core.item_label(r) for _, r in FRAME.iterrows()]
+    PICK_KEY = f"pick_{DIRECTION}"
+    n_sv_now = len(st.session_state.get(SV_KEY) or [])
+    n_g_now = len(st.session_state.get(PICK_KEY) or [])
+    with pc2:
+        picks = st.multiselect(t(L, "pick_goods"), LABELS, key=PICK_KEY, max_selections=MAX_ITEMS,
+                               placeholder=f"Up to {MAX_ITEMS} items, {DIRECTION}: type a name or an HS code")
+    with pc3:
+        spicks = st.multiselect(t(L, "pick_services"), SERV_LABELS, key=SV_KEY, max_selections=MAX_ITEMS, placeholder="Type a sector name")
+    with st.expander(t(L, "search_words")):
+        qw = st.text_input(t(L, "search"), placeholder=t(L, "search_ph"), key="q_words", label_visibility="collapsed")
+        if qw:
+            hits = core.search_items(FRAME, qw, limit=6)
+            if hits.empty:
+                st.info(t(L, "no_match") + " " + t(L, "outside"))
+            else:
+                cands = [dict(hs6=r["hs6"], product=r["product"]) for _, r in hits.iterrows()]
+                if use_ai and key:
+                    cands = ai.rank_candidates(qw, cands, key)
+
+                def _choose(lab):
+                    cur_list = list(st.session_state.get(PICK_KEY) or [])
+                    if lab not in cur_list and len(cur_list) + len(st.session_state.get(SV_KEY) or []) < MAX_ITEMS:
+                        st.session_state[PICK_KEY] = cur_list + [lab]
+                for c in cands:
+                    lab = f"{c['hs6']}  ·  {c['product']}"
+                    st.button(lab, key=f"cand_{c['hs6']}", on_click=_choose, args=(lab,))
+
+# the basket: goods first, then services; never more than MAX_ITEMS in total
+BASKET = [("goods", lab) for lab in (picks or []) if lab in LABELS][:MAX_ITEMS]
+BASKET += [("service", lab) for lab in (spicks or []) if lab in SERV_LABELS][: MAX_ITEMS - len(BASKET)]
+GOODS_ITEMS = [FRAME.iloc[LABELS.index(l)] for k, l in BASKET if k == "goods"]
+SERV_ITEMS = [SERV.iloc[SERV_LABELS.index(l)] for k, l in BASKET if k == "service"]
+BASKET_LABELS = [l for _, l in BASKET]
+if len(picks or []) + len(spicks or []) > MAX_ITEMS:
+    st.warning(f"The basket holds {MAX_ITEMS} items in total. Only the first {MAX_ITEMS} are used; remove one to make room.")
+if len(BASKET) > 1:
+    if st.session_state.get("focus") not in BASKET_LABELS:
+        st.session_state.pop("focus", None)
+    focus = st.radio(t(L, "working_on"), BASKET_LABELS, horizontal=True, key="focus")
+elif BASKET:
+    focus = BASKET_LABELS[0]
+else:
+    focus = None
+FOCUS_KIND = dict((l, k) for k, l in BASKET).get(focus)
+SEL = FRAME.iloc[LABELS.index(focus)] if FOCUS_KIND == "goods" else None
+VIEW = core.rate_view(SEL) if SEL is not None else None
+SROW = SERV.iloc[SERV_LABELS.index(focus)] if FOCUS_KIND == "service" else None
+MODE = "goods" if SEL is not None else "service" if SROW is not None else "none"
+if MODE != "none":
+    count_event("selection")
 
 
-# ----------------------------------------------------------------------------- shared widgets
-def badge_for(view: core.RateView, row: pd.Series) -> str:
+def add_to_basket(hs_label: str) -> None:
+    """Used by chart clicks: add a goods line to the basket (kept at MAX_ITEMS in total)."""
+    cur_list = list(st.session_state.get(PICK_KEY) or [])
+    if hs_label not in cur_list and len(cur_list) + len(st.session_state.get(SV_KEY) or []) < MAX_ITEMS:
+        st.session_state["_pending"] = {PICK_KEY: cur_list + [hs_label]}
+        st.rerun()
+
+
+step_on = [True, MODE != "none", MODE != "none", MODE != "none"]
+st.markdown('<div class="stepper">' + "".join(
+    f'<div class="step {"on" if on else ""}"><span class="n">{i + 1}</span>{html.escape(t(L, k))}</div>'
+    for i, (on, k) in enumerate(zip(step_on, ("step_find", "step_duty", "step_qualify", "step_file")))) + "</div>", unsafe_allow_html=True)
+
+if len(BASKET) > 1:
+    chips = "".join(f'<span class="bchip {"on" if l == focus else ""}">{html.escape(l[:44])}</span>' for _, l in BASKET)
+    st.markdown(f'<div class="basket"><span class="k">Your basket ({len(BASKET)} of {MAX_ITEMS})</span>{chips}</div>', unsafe_allow_html=True)
+if MODE == "goods":
+    _v = VIEW
+    st.markdown(f'<div class="selbar"><div><div class="k">Your selection · goods</div><div class="big">{html.escape(_v.product)}</div></div><div class="sep"></div>'
+                f'<div><div class="k">HS code</div><div class="big">{_v.hs6}</div></div><div class="sep"></div>'
+                f'<div><div class="k">{html.escape(DIRECTION)}</div><div class="big">{html.escape(_v.base_label[:28])} → {html.escape(_v.cepa_label[:34])}</div></div><div class="sep"></div>'
+                f'<div><div class="k">Origin rule</div><div class="big">{html.escape(_v.origin_rule)}</div></div></div>', unsafe_allow_html=True)
+elif MODE == "service":
+    st.markdown(f'<div class="selbar" style="border-left-color:#C9A227"><div><div class="k">Your selection · service</div><div class="big">{html.escape(str(SROW["sector"]))}</div></div><div class="sep"></div>'
+                f'<div><div class="k">CPC</div><div class="big">{html.escape(str(SROW["cpc"]))}</div></div><div class="sep"></div>'
+                f'<div><div class="k">Foreign ownership in {HOST}</div><div class="big">{html.escape(str(SROW["mode3_foreign_equity"]))}</div></div></div>', unsafe_allow_html=True)
+
+TAB_KEYS = ("tab_overview", "tab_goods", "tab_compare", "tab_elig", "tab_pass", "tab_tax", "tab_hub", "tab_help", "tab_admin")
+import hmac
+
+
+def _admin_secret() -> str:
+    try:
+        return str(st.secrets.get("ADMIN_PASSWORD", "") or "")
+    except Exception:
+        return os.environ.get("ADMIN_PASSWORD", "")
+
+
+# The Admin tab does not exist for visitors. It needs the secret ADMIN_PASSWORD and the address ending in ?admin=1
+ADMIN_OK = bool(st.session_state.get("admin_ok"))
+_tab_keys = TAB_KEYS[:-1] + (("tab_admin",) if ADMIN_OK else ())
+_tabs = st.tabs([t(L, k) for k in _tab_keys])
+T_OV, T_GOODS, T_COMP, T_ELIG, T_PASS, T_TAX, T_HUB, T_HELP = _tabs[:8]
+T_ADMIN = _tabs[8] if ADMIN_OK else None
+
+
+# ----------------------------------------------------------------------------- shared components
+def need_item() -> bool:
+    if SEL is None:
+        st.markdown(f'<div class="note info">{html.escape(t(L, "pick_prompt"))}</div>', unsafe_allow_html=True)
+        return False
+    return True
+
+
+def badge_html(view: core.RateView) -> str:
+    cat = core.category_of(view)
+    return f'<span class="badge" style="background:{CAT_COLOR[cat]}">{CAT_WORD[cat]}</span>'
+
+
+def kpi(label: str, value: str, sub: str = "", cls: str = "") -> str:
+    return f'<div class="kpi {cls}"><div class="l">{html.escape(label)}</div><div class="v">{html.escape(value)}</div><div class="s">{html.escape(sub)}</div></div>'
+
+
+def plain_summary(view: core.RateView, row: pd.Series) -> str:
+    p, rule = html.escape(view.product), html.escape(view.origin_rule)
     if view.direction == "India to Oman":
-        letter = core.primary_letter(row["ind_letter"])
-        txt = {"A": "Duty removed", "B": "Phased, 5 years", "C": "Phased, 10 years", "E": "Prohibited", "X": "Excluded"}.get(letter, "Check")
-        return f'<span class="badge b-{letter or "grey"}">{txt}</span>'
-    cls = {"full": ("b-A", "CEPA rate applies"), "none": ("b-X", "No CEPA reduction"), "check": ("b-C", "Check the exact line")}.get(view.benefit, ("b-grey", "Check"))
-    return f'<span class="badge {cls[0]}">{cls[1]}</span>'
+        if view.benefit == "full":
+            s = f"{p} (HS {view.hs6}) going from India to Oman: Oman's duty of {html.escape(view.base_label)} is removed from 1 June 2026. To claim the zero duty the goods must be originating: {rule}."
+        elif view.benefit == "phased":
+            s = f"{p} (HS {view.hs6}) going to Oman: duty of {html.escape(view.base_label)} is cut in yearly steps to zero ({html.escape(view.cepa_label)}). Origin rule: {rule}."
+        elif view.benefit == "blocked":
+            s = f"{p} (HS {view.hs6}): Oman prohibits the import of this line, so CEPA gives no benefit. Check the exact tariff line before shipping."
+        elif view.benefit == "none" and "protection fee" in view.base_label:
+            s = f"{p} (HS {view.hs6}): Oman charges a {html.escape(view.base_label)} and the CEPA reduction does not apply. Do not budget a duty saving for this product."
+        elif view.benefit == "none":
+            s = f"{p} (HS {view.hs6}): this line is excluded from the CEPA reduction, so the normal duty ({html.escape(view.base_label)}) still applies."
+        else:
+            s = f"{p} (HS {view.hs6}): the CEPA treatment for this line needs checking in the tariff. Origin rule: {rule}."
+    else:
+        s = (f"{p} (HS {view.hs6}) coming from Oman to India: India applies {html.escape(view.cepa_label)} under Notification 20/2026, against a base duty of "
+             f"{html.escape(view.base_label)}. Origin rule: {rule}.")
+    if view.partial:
+        s += " Only some tariff lines of this subheading were verified."
+    return s
 
 
-def pick_item(label_key: str, frame: pd.DataFrame, container=st) -> pd.Series | None:
-    q = container.text_input(t(L, "search"), placeholder=t(L, "search_ph"), key=f"q_{label_key}")
-    if not q:
-        return None
-    hits = core.search_items(frame, q, limit=8)
-    if hits.empty:
-        container.info(t(L, "no_match") + " " + t(L, "outside"))
-        return None
-    cands = hits.to_dict("records")
-    if use_ai and key:
-        cands = ai.rank_candidates(q, [dict(hs6=c["hs6"], product=c["product"]) for c in cands], key)
-        order = {c["hs6"]: i for i, c in enumerate(cands)}
-        hits = hits.assign(_o=hits["hs6"].map(order)).sort_values("_o").drop(columns="_o")
-    labels = [f"{r.product}  (HS {r.hs6})" for r in hits.itertuples()]
-    choice = container.selectbox(t(L, "pick"), labels, key=f"sel_{label_key}")
-    row = hits.iloc[labels.index(choice)]
-    count_event("search")
-    return row
+def link_row(links: list, prefix: str) -> None:
+    cols = st.columns(min(len(links), 4)) if links else []
+    for i, (lab, url) in enumerate(links[:4]):
+        with cols[i]:
+            st.link_button(lab, url, width="stretch")
 
 
-def view_dict(view: core.RateView, row: pd.Series) -> dict:
-    return dict(direction=view.direction, hs6=view.hs6, product=view.product, before=view.base_label, under=view.cepa_label,
-                origin_rule=view.origin_rule, source=view.source, as_of=view.as_of, flags=view.flags)
+_GC: dict = {}
 
 
-def result_card(row: pd.Series) -> core.RateView:
-    view = core.rate_view(row)
-    st.markdown(
-        f"""<div class="card"><h3>{html.escape(view.product)} <span style="color:var(--muted);font-weight:500">HS {view.hs6}</span></h3>
-        <div>{badge_for(view, row)}<span class="badge b-grey">{html.escape(view.direction)}</span></div></div>""",
-        unsafe_allow_html=True)
-    c1, c2, c3 = st.columns(3)
-    c1.markdown(f'<div class="kpi"><div class="l">{t(L, "before")}</div><div class="v">{html.escape(view.base_label)}</div></div>', unsafe_allow_html=True)
-    c2.markdown(f'<div class="kpi"><div class="l">{t(L, "under")}</div><div class="v">{html.escape(view.cepa_label)}</div></div>', unsafe_allow_html=True)
-    c3.markdown(f'<div class="kpi"><div class="l">{t(L, "origin_rule")}</div><div class="v" style="font-size:1.1rem">{html.escape(view.origin_rule)}</div>'
-                f'<div class="s">{html.escape(view.origin_row)}</div></div>', unsafe_allow_html=True)
-    for f in view.flags:
-        cls = "bad" if any(w in f.lower() for w in ("prohibit", "excluded", "protection fee")) else ""
-        st.markdown(f'<div class="note {cls}">{html.escape(str(f))}</div>', unsafe_allow_html=True)
-    if view.direction == "India to Oman" and row.get("lines_read"):
-        st.caption(f"Tariff lines read: {row['lines_read']}")
-    st.markdown(f'<div class="src">{t(L, "source")}: {html.escape(view.source)} · {t(L, "as_of")} {view.as_of}</div>', unsafe_allow_html=True)
-    st.markdown(f'<div class="src">{t(L, "disclaimer")}</div>', unsafe_allow_html=True)
-    return view
+def guide_card(ref: str, title: str) -> None:
+    """Basic summary plus the official sources, for a guide whose full content is not loaded."""
+    _GC[ref] = _GC.get(ref, 0) + 1
+    g = DATA["guides"]
+    rows = g[g["ref"] == ref] if not g.empty else g
+    what = rows["what_it_covers"].iloc[0] if not rows.empty else ""
+    with st.container(border=True):
+        st.markdown(f'<span class="guide"><span class="r">{ref}</span></span><h4 style="margin:4px 0 6px 0">{html.escape(title)}</h4>'
+                    f'<p style="color:#334155;font-size:.92rem;margin:0 0 6px 0">{html.escape(what)}</p>'
+                    f'<div class="src" style="margin:0 0 6px 0">{html.escape(t(L, "official_links"))}</div>', unsafe_allow_html=True)
+        shown = 0
+        for _, r in rows.iterrows():
+            url = r["source_url"]
+            if isinstance(url, str) and url.startswith("http"):
+                lab = str(r["source_label"]).strip()
+                host = urllib.parse.urlparse(url).netloc.replace("www.", "")
+                if len(lab) < 8:
+                    lab = host
+                st.link_button(lab[:70], url, key=f"gl_{ref}_{_GC[ref]}_{shown}", width="stretch")
+                shown += 1
+        if shown == 0:
+            st.caption("Official source link to be added.")
 
 
 def report_form(where: str) -> None:
@@ -215,288 +417,703 @@ def report_form(where: str) -> None:
             st.success(t(L, "thanks"))
 
 
-# ----------------------------------------------------------------------------- concept note tab
-with T_CONCEPT:
-    st.markdown("### What CEPA Finder does")
-    st.write("The India-Oman CEPA has been in force since 1 June 2026. CEPA Finder shows a business what the agreement can save, whether the product qualifies and what to file, for trade in both directions. "
-             "AI helps with search and plain-language answers in English, Arabic and Hindi. Rates and eligibility come from fixed tables and rules, each with its source and date.")
+def select_from_chart(ev, labels_by_hs: dict) -> None:
+    try:
+        pts = ev.selection.points if ev and ev.selection else []
+        if pts:
+            cd = pts[0].get("customdata")
+            hs = cd[0] if isinstance(cd, (list, tuple)) else cd
+            lab = labels_by_hs.get(str(hs))
+            if lab:
+                add_to_basket(lab)
+    except Exception:
+        pass
+
+
+# ----------------------------------------------------------------------------- service detail (used in the Product or service tab)
+def _m12(r) -> str:
+    m1, m2 = r.get("mode1"), r.get("mode2")
+    if pd.isna(m1) or pd.isna(m2):
+        return "Not yet verified"
+    if str(m1) == str(m2):
+        return "Mode 1: " + str(m1) + "; mode 2: " + str(m2) if str(m1) != "None" else "None for both"
+    return "Mode 1: " + str(m1) + "; mode 2: " + str(m2)
+
+
+def render_service():
+    who = "Indian service suppliers entering Oman" if DIRECTION == "India to Oman" else "Omani service suppliers entering India"
+    st.markdown(f'<div class="note info">Services have no HS codes. They are classified by sector (CPC codes). Official bilateral services trade is not published as a top-100 list, '
+                f'so this tab lists the sectors in {HOST}\'s CEPA commitments ({ANNEX}), which apply to {who}.</div>', unsafe_allow_html=True)
+    if SERV.empty:
+        st.info(t(L, "services_empty"))
+    else:
+        if DIRECTION == "Oman to India":
+            st.markdown('<div class="note info">General points in India\'s schedule (Annex 8A, read from the official PDF): business visitors have access in all committed sectors; intra-corporate transferees in sectors where mode 3 is committed, unless the sector says otherwise; and the market-access and national-treatment limits of the Consolidated FDI Policy and FEMA apply in addition. India lists only the sectors it has committed; a sector that is not listed has no commitment.</div>', unsafe_allow_html=True)
+        st.link_button(f"{HOST}'s services schedule ({ANNEX})", SCHED_URL)
+        srow = SROW
+        if srow is None:
+            st.markdown(f'<div class="note info">{html.escape(t(L, "pick_services"))} above, or choose a sector below.</div>', unsafe_allow_html=True)
+        else:
+            lim = core.equity_limit_pct(srow["mode3_foreign_equity"])
+            st.markdown(f'<div class="card"><h3>{html.escape(srow["sector"])}</h3><span class="badge" style="background:{C["teal"]}">{html.escape(srow["group"])}</span>'
+                        f'{"" if str(srow["cpc"]).startswith("Not stated") else '<span class="badge" style="background:#94A3B8">' + html.escape(str(srow["cpc"])) + '</span>'}</div>', unsafe_allow_html=True)
+            s1, s2, s3 = st.columns(3)
+            s1.markdown(kpi("Foreign ownership (mode 3)", str(srow["mode3_foreign_equity"]), f"Commercial presence in {HOST}", "gold"), unsafe_allow_html=True)
+            s2.markdown(kpi("Movement of staff (mode 4)", str(srow["mode4"]), "See the staff check below", "navy"), unsafe_allow_html=True)
+            s3.markdown(kpi("Cross-border and consumption abroad (modes 1 and 2)", _m12(srow), f"{ANNEX}, market access column"), unsafe_allow_html=True)
+            if isinstance(srow["note"], str) and srow["note"]:
+                st.markdown(f'<div class="note">{html.escape(srow["note"])}</div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="summary"><div class="t">{html.escape(t(L, "summary"))}</div>For {html.escape(srow["sector"].lower())}, {HOST}\'s schedule on commercial presence (mode 3) reads: {html.escape(str(srow["mode3_foreign_equity"]))}. '
+                        f'Moving staff follows the general rules for business visitors, transferees and contract suppliers (below). Cross-border supply (mode 1): {html.escape(str(srow["mode1"]))}. Consumption abroad (mode 2): {html.escape(str(srow["mode2"]))}.</div>', unsafe_allow_html=True)
+            st.markdown("#### S5  Can my firm work there? Quick check")
+            own = st.slider(f"Foreign ownership you want in the {HOSTADJ} company (%)", 0, 100, 51, key="s_own")
+            verdict, detail = core.check_equity(own, srow["mode3_foreign_equity"])
+            cls = {"WITHIN LIMIT": "good", "ABOVE LIMIT": "bad", "CANNOT DECIDE": ""}[verdict]
+            st.markdown(f'<div class="note {cls}"><b>{verdict.title()}.</b> {html.escape(detail)}</div>', unsafe_allow_html=True)
+            st.caption("Source: " + str(srow["source"]))
+        st.markdown(f"#### S4  Moving staff to {HOST}")
+        cat = st.selectbox("Who is moving?", list(MOBS.keys()), key="s_mob")
+        period, note = MOBS[cat]
+        m1, m2 = st.columns([1, 2])
+        m1.markdown(kpi("Stay allowed", period, f"{HOST}'s horizontal commitments", "navy"), unsafe_allow_html=True)
+        m2.markdown(f'<div class="note info">{html.escape(note)}</div>', unsafe_allow_html=True)
+        st.markdown("#### S1 to S3  All sectors")
+        grp = st.multiselect("Filter by group", sorted(SERV["group"].unique()), key="s_grp")
+        view_df = SERV[SERV["group"].isin(grp)] if grp else SERV
+        st.dataframe(view_df[["group", "sector", "cpc", "mode3_foreign_equity", "read_status"]].rename(columns={"mode3_foreign_equity": "Foreign ownership (mode 3)"}), width="stretch", hide_index=True)
+        limits = SERV["mode3_foreign_equity"].map(lambda x: core.equity_limit_pct(x)).dropna()
+        fig = go.Figure(go.Histogram(x=limits, nbinsx=5, marker_color=C["teal"]))
+        style_fig(fig, 240, "Scheduled foreign-ownership limits across the sectors read")
+        fig.update_xaxes(title="Maximum foreign ownership (%)")
+        st.plotly_chart(fig, width="stretch")
+    st.markdown("#### Guides")
+    guide_card("S5", "Can my firm or staff work there? Official sources")
+
+
+
+
+# ----------------------------------------------------------------------------- service-mode helpers and invoice generator
+def service_eligibility() -> None:
+    st.markdown('<div class="note info">Rules of origin apply to goods. For a service the questions are: how much of the local company may you own, and what staff may you send.</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="card"><h3>{html.escape(str(SROW["sector"]))}</h3><b>Foreign ownership in {HOST}:</b> {html.escape(str(SROW["mode3_foreign_equity"]))}</div>', unsafe_allow_html=True)
+    own = st.slider(f"Foreign ownership you want in the {HOSTADJ} company (%)", 0, 100, 51, key="e_own")
+    verdict, detail = core.check_equity(own, SROW["mode3_foreign_equity"])
+    cls = {"WITHIN LIMIT": "good", "ABOVE LIMIT": "bad", "CANNOT DECIDE": ""}[verdict]
+    st.markdown(f'<div class="note {cls}"><b>{verdict.title()}.</b> {html.escape(detail)}</div>', unsafe_allow_html=True)
+    cat = st.selectbox(f"Who is moving to {HOST}?", list(MOBS.keys()), key="e_mob")
+    period, note = MOBS[cat]
+    m1, m2 = st.columns([1, 2])
+    m1.markdown(kpi("Stay allowed", period, f"{HOST}'s horizontal commitments", "navy"), unsafe_allow_html=True)
+    m2.markdown(f'<div class="note info">{html.escape(note)}</div>', unsafe_allow_html=True)
+    st.caption("Source: " + str(SROW["source"]) + " " + core.DISCLAIMER)
+
+
+def service_passport() -> None:
+    lim = str(SROW["mode3_foreign_equity"])
+    st.markdown('<div class="note info">A certificate of origin is for goods. For a service, prepare the points below. Items marked standard practice are not taken from the CEPA text.</div>', unsafe_allow_html=True)
+    pre = [f"Confirm the sector and CPC code in {HOST}'s schedule: {SROW['sector']} ({SROW['cpc']})", f"If you will set up a company, check the ownership limit: {lim}",
+           "Decide the staff category: business visitor, transferee, contract supplier or professional", f"Check sector licensing with the {HOSTADJ} authority (standard practice)"]
+    mid = [f"Written contract with the {HOSTADJ} client (standard practice)", "Right visa or permit for each staff member (see the official sources below)", "Invoice for the service (use the invoice generator in the Tax and invoicing tab)"]
+    post = ["Keep contracts, invoices and permits on file (standard practice)", "Track permit expiry against the stay allowed for the staff category"]
+    ticked = 0
+    cols = [st.container() for _ in range(3)]
+    for col, title, items, pfx in zip(cols, ("Before you start", "While delivering", "After"), (pre, mid, post), ("spre", "smid", "spost")):
+        with col:
+            st.markdown(f"**{title}**")
+            for i, x in enumerate(items):
+                ticked += int(st.checkbox(x, key=f"{pfx}{i}"))
+    total = len(pre) + len(mid) + len(post)
+    st.progress(ticked / total, text=f"{ticked} of {total} steps ticked")
+    st.markdown("#### Guides")
+    guide_card("S5", "Can my firm or staff work there? Official sources")
+
+
+INCOTERMS = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"]
+
+
+def render_invoice() -> None:
+    """Draft commercial invoice built from the current pick. Amounts are computed here and cross-checked."""
+    import math
+    st.markdown("#### Invoice generator (draft commercial invoice)")
+    st.markdown('<div class="note info">Builds a draft commercial invoice from your pick. It is not an Indian GST tax invoice (the e-invoice reference number IRN comes from the government portal) '
+                'and not an Oman VAT invoice. Check the mandatory tax-invoice fields in the guides above.</div>', unsafe_allow_html=True)
+    is_service = MODE == "service"
+    if MODE == "goods":
+        desc, code, code_label, rule = VIEW.product, VIEW.hs6, "HS code", VIEW.origin_rule
+        seller_c, buyer_c = ("India", "Oman") if DIRECTION == "India to Oman" else ("Oman", "India")
+    elif is_service:
+        desc, code, code_label, rule = str(SROW["sector"]), str(SROW["cpc"]), "CPC", ""
+        seller_c, buyer_c = "India", "Oman"
+    else:
+        desc, code, code_label, rule = "", "", "HS code", ""
+        seller_c, buyer_c = ("India", "Oman") if DIRECTION == "India to Oman" else ("Oman", "India")
+        st.caption("Pick a product or a service above to fill the description and code automatically.")
+    tag = f"{MODE}_{code}_{DIRECTION}_{abs(hash(tuple(BASKET_LABELS))) % 100000}"
     c1, c2, c3 = st.columns(3)
-    for col, (lab, val, sub) in zip((c1, c2, c3), (("Sample lines", "200", "100 each way"), ("Features", "65", "listed in Sources and help"), ("Languages", "3", "English, Arabic, Hindi"))):
-        col.markdown(f'<div class="kpi"><div class="l">{lab}</div><div class="v">{val}</div><div class="s">{sub}</div></div>', unsafe_allow_html=True)
-    st.markdown("**The three questions it answers:** what can CEPA save me, do I qualify, and what do I file.")
-    st.markdown("**Background.** Oman gives zero duty on 98.08% of its tariff lines, covering 99.38% of India's exports by value. India cuts duty on 77.79% of its lines, covering 94.81% of imports from Oman by value. Oman has offered 127 services sub-sectors. (PIB, 18 December 2025.)")
-    st.markdown("**Prototype scope.** The top 100 items traded each way in FY 2025-26. Anything else shows 'outside prototype sample'. The full concept note is in the project document.")
+    inv_no = c1.text_input("Invoice number", value=f"INV-{dt.date.today():%Y%m%d}-001", key=f"inv_no_{tag}")
+    inv_date = c2.date_input("Invoice date", value=dt.date.today(), key=f"inv_dt_{tag}")
+    ccy = c3.selectbox("Invoice currency", ["USD", "OMR", "INR"], index=["USD", "OMR", "INR"].index(cur), key=f"inv_ccy_{tag}")
+    a, b = st.columns(2)
+    seller = a.text_area(f"Seller (name, address, tax ID) - {seller_c}", height=100, key=f"inv_s_{tag}")
+    buyer = b.text_area(f"Buyer (name, address, tax ID) - {buyer_c}", height=100, key=f"inv_b_{tag}")
+    st.markdown("**Lines**")
+    if is_service:
+        items_ = [(str(r["sector"]), str(r["cpc"])) for r in SERV_ITEMS]
+    elif MODE == "goods":
+        items_ = [(core.rate_view(r).product, core.rate_view(r).hs6) for r in GOODS_ITEMS]
+    else:
+        items_ = [(desc, code)]
+    base = pd.DataFrame([{"Description": d_, code_label: c_, "Quantity": 1.0, "Unit": "hours" if is_service else "kg", "Unit price": 0.0} for d_, c_ in items_])
+    lines = st.data_editor(base, num_rows="dynamic", hide_index=True, width="stretch", key=f"inv_lines_{tag}",
+                           column_config={"Quantity": st.column_config.NumberColumn(min_value=0.0, format="%.3f"), "Unit price": st.column_config.NumberColumn(min_value=0.0, format="%.2f")})
+    d1, d2, d3 = st.columns(3)
+    freight = d1.number_input(f"Freight ({ccy})", min_value=0.0, value=0.0, key=f"inv_fr_{tag}")
+    insur = d2.number_input(f"Insurance ({ccy})", min_value=0.0, value=0.0, key=f"inv_in_{tag}")
+    incoterm = d3.selectbox("Incoterms 2020", INCOTERMS, index=INCOTERMS.index("CIF") if not is_service else 0, key=f"inv_it_{tag}", disabled=is_service)
+    e1, e2 = st.columns(2)
+    place = e1.text_input("Named place (port or address)", key=f"inv_pl_{tag}", disabled=is_service)
+    terms = e2.text_input("Payment terms", value="", key=f"inv_pt_{tag}")
+    claim, proof_ref = False, ""
+    if MODE == "goods":
+        claim = st.checkbox("Claim CEPA preferential treatment on this shipment", value=True, key=f"inv_cl_{tag}")
+        if claim:
+            proof_ref = st.text_input("Proof of origin reference number and date", key=f"inv_pr_{tag}")
+    notes = st.text_input("Notes", key=f"inv_nt_{tag}")
+
+    clean = lines.dropna(how="all")
+    rows, subtotal_calc = [], []
+    for _, r in clean.iterrows():
+        q, p = float(r.get("Quantity") or 0), float(r.get("Unit price") or 0)
+        rows.append((str(r.get("Description") or ""), str(r.get(code_label) or ""), q, str(r.get("Unit") or ""), p, round(q * p, 2)))
+        subtotal_calc.append(q * p)
+    subtotal = round(sum(x[5] for x in rows), 2)
+    assert abs(subtotal - round(math.fsum(subtotal_calc), 2)) < 0.02 * max(len(rows), 1), "invoice subtotal check failed"
+    total = round(subtotal + freight + insur, 2)
+    k1, k2, k3 = st.columns(3)
+    k1.markdown(kpi("Subtotal", f"{ccy} {subtotal:,.2f}", f"{len(rows)} line(s)"), unsafe_allow_html=True)
+    k2.markdown(kpi("Freight and insurance", f"{ccy} {freight + insur:,.2f}", ""), unsafe_allow_html=True)
+    k3.markdown(kpi("Invoice total", f"{ccy} {total:,.2f}", "", "gold"), unsafe_allow_html=True)
+    if not rows or subtotal == 0:
+        st.caption("Enter a unit price to complete the invoice.")
+    e = html.escape
+    tr = "".join(f"<tr><td>{e(d)}</td><td>{e(c)}</td><td style='text-align:right'>{q:,.3f}</td><td>{e(u)}</td><td style='text-align:right'>{p:,.2f}</td><td style='text-align:right'>{lt:,.2f}</td></tr>" for d, c, q, u, p, lt in rows)
+    extra = ""
+    if freight:
+        extra += f"<tr><td colspan='5' style='text-align:right'>Freight</td><td style='text-align:right'>{freight:,.2f}</td></tr>"
+    if insur:
+        extra += f"<tr><td colspan='5' style='text-align:right'>Insurance</td><td style='text-align:right'>{insur:,.2f}</td></tr>"
+    origin_block = ""
+    if MODE == "goods" and claim:
+        crit = "; ".join(f"HS {core.rate_view(r).hs6}: {core.rate_view(r).origin_rule}" for r in GOODS_ITEMS) or f"HS {code}: {rule}"
+        origin_block = (f"<p><b>Preferential treatment claimed under the India-Oman CEPA.</b> Origin criterion by line: {e(crit)} (Annexure-B, Notification 48/2026-Customs (N.T.)). "
+                        f"Proof of origin: {e(proof_ref) or '________'}</p>")
+    terms_line = f"<p>Terms: {e(incoterm)} {e(place)}. Payment: {e(terms)}</p>" if not is_service else (f"<p>Payment: {e(terms)}</p>" if terms else "")
+    inv_html = (f"<div style='font-family:Arial,sans-serif;color:#0F172A;max-width:820px;margin:auto;background:#fff;padding:28px;border:1px solid #CBD5E1'>"
+                f"<div style='display:flex;justify-content:space-between;border-bottom:3px solid #0E7C86;padding-bottom:8px'><h2 style='margin:0;color:#0B1F3A'>{'INVOICE' if is_service else 'COMMERCIAL INVOICE'}</h2>"
+                f"<div style='text-align:right'>No. {e(inv_no)}<br>Date {inv_date:%d %b %Y}<br>Currency {e(ccy)}</div></div>"
+                f"<div style='display:flex;gap:24px;margin-top:14px'><div style='flex:1'><b>Seller</b><br>{e(seller).replace(chr(10), '<br>')}</div><div style='flex:1'><b>Buyer</b><br>{e(buyer).replace(chr(10), '<br>')}</div></div>"
+                f"<table style='width:100%;border-collapse:collapse;margin-top:16px' border='1' cellpadding='6'><tr style='background:#E6F4F5'><th>Description</th><th>{e(code_label)}</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Amount</th></tr>"
+                f"{tr}{extra}<tr><td colspan='5' style='text-align:right'><b>Total {e(ccy)}</b></td><td style='text-align:right'><b>{total:,.2f}</b></td></tr></table>"
+                f"{terms_line}{origin_block}<p>{e(notes)}</p><p style='color:#64748B;font-size:12px'>Draft prepared with CEPA Finder for your own use. {core.DISCLAIMER}</p></div>")
+    st.html(inv_html)
+    csv_df = pd.DataFrame(rows, columns=["Description", code_label, "Quantity", "Unit", "Unit price", "Amount"])
+    dl1, dl2 = st.columns(2)
+    dl1.download_button("Download invoice (HTML, open and print or save as PDF)", f"<html><head><meta charset='utf-8'><title>{e(inv_no)}</title></head><body>{inv_html}</body></html>",
+                        file_name=f"{inv_no}.html", mime="text/html", key=f"inv_dl_{tag}", width="stretch")
+    dl2.download_button("Download lines (CSV)", csv_df.to_csv(index=False), file_name=f"{inv_no}_lines.csv", mime="text/csv", key=f"inv_csv_{tag}", width="stretch")
+    st.caption("India: GST e-invoice portal https://einvoice.gst.gov.in (sign-in with your own GSTIN). Oman: see the Tax Authority VAT guides linked in the guides above.")
+
+# ----------------------------------------------------------------------------- overview tab
+with T_OV:
+    fr = FRAME.copy()
+    fr["view"] = [core.rate_view(r) for _, r in fr.iterrows()]
+    fr["cat"] = [core.category_of(v) for v in fr["view"]]
+    fr["trade"] = fr["fy2526_usd_mn"].astype(float)
+    counts = fr["cat"].value_counts().to_dict()
+    cols = st.columns(5)
+    for col, (cat, cls) in zip(cols, (("removed", ""), ("phased", ""), ("excluded", "navy"), ("prohibited", "gold"), ("check", "gold"))):
+        col.markdown(kpi(CAT_WORD[cat], str(counts.get(cat, 0)), "of the 100 items", cls), unsafe_allow_html=True)
+    st.markdown("")
+    left, right = st.columns([1.6, 1])
+    with left:
+        top = fr.sort_values("trade", ascending=False).head(20).iloc[::-1]
+        fig = go.Figure(go.Bar(y=[f"{h}  {p[:34]}" for h, p in zip(top["hs6"], top["product"])], x=top["trade"], orientation="h",
+                               marker_color=[CAT_COLOR[c] for c in top["cat"]], customdata=top[["hs6"]].values,
+                               marker_line_width=[3 if h in {r["hs6"] for r in GOODS_ITEMS} else 0 for h in top["hs6"]], marker_line_color="#C9A227",
+                               hovertemplate="%{y}<br>FY 2025-26: USD %{x:,.1f} million<extra></extra>"))
+        style_fig(fig, 560, f"Top 20 by trade value, {DIRECTION} (click a bar to add it to your basket)")
+        fig.update_xaxes(title="USD million, FY 2025-26")
+        ev = st.plotly_chart(fig, on_select="rerun", selection_mode="points", key=f"ov_bar_{DIRECTION}", width="stretch")
+        select_from_chart(ev, {r["hs6"]: core.item_label(r) for _, r in FRAME.iterrows()})
+    with right:
+        pie = go.Figure(go.Pie(labels=[trans.tx(CAT_WORD[c], L) for c in counts], values=list(counts.values()), hole=.62, sort=False,
+                               marker=dict(colors=[CAT_COLOR[c] for c in counts]), textinfo="value"))
+        style_fig(pie, 300, "How CEPA treats the 100 items")
+        st.plotly_chart(pie, width="stretch")
+        tot = fr["trade"].sum()
+        st.markdown(kpi("Trade covered by the sample", f"USD {tot:,.0f} million", "FY 2025-26, India's Department of Commerce data", "navy"), unsafe_allow_html=True)
+    st.markdown('<div class="note info">CEPA has been in force since 1 June 2026. Oman gives zero duty on 98.08% of its tariff lines; India liberalises 77.79% of its lines. '
+                'Pick a product above and every tab updates. Source: PIB, 18 December 2025.</div>', unsafe_allow_html=True)
 
 
 # ----------------------------------------------------------------------------- goods tab
 with T_GOODS:
-    row = pick_item("goods", FRAME)
-    if row is not None:
-        view = result_card(row)
-        st.markdown("#### " + t(L, "saving_ship"))
-        c1, c2, c3, c4 = st.columns(4)
-        value = c1.number_input(f"{t(L, 'value')} ({cur})", min_value=0.0, value=100000.0, step=1000.0, key="g_val")
-        n_ship = c2.number_input(t(L, "shipments"), min_value=1, value=12, step=1, key="g_n")
-        default_base = view.base_pct if view.base_pct is not None else 0.0
-        base_in = c3.number_input(t(L, "base_user") if view.user_base_needed else t(L, "before") + " (%)", min_value=0.0, max_value=500.0,
-                                  value=float(default_base), step=0.5, key=f"g_base_{row['hs6']}_{DIRECTION}")
-        cepa_in = c4.number_input(t(L, "under") + " (%)", min_value=0.0, max_value=500.0,
-                                  value=float(view.cepa_pct_now) if view.cepa_pct_now is not None else 0.0, step=0.5,
-                                  disabled=view.cepa_pct_now is None, key=f"g_cepa_{row['hs6']}_{DIRECTION}")
-        if view.benefit == "blocked":
-            st.markdown('<div class="note bad">Oman prohibits import of this product, so no saving is shown.</div>', unsafe_allow_html=True)
-        elif view.cepa_pct_now is None:
-            st.markdown(f'<div class="note">{t(L, "not_verified")}: no numeric CEPA rate for this line. Check the exact tariff line in the source.</div>', unsafe_allow_html=True)
-        else:
-            usd = user_amount_to_usd(value)
-            if usd is None:
-                st.warning("Enter the INR per USD rate in the sidebar.")
-            else:
-                s_ship = core.saving(usd, base_in, cepa_in)
-                assert abs(s_ship - core.saving_check(usd, base_in, cepa_in)) < 0.01
-                k1, k2 = st.columns(2)
-                k1.metric(t(L, "saving_ship"), money(s_ship))
-                k2.metric(t(L, "saving_year"), money(s_ship * n_ship))
-                if view.schedule and view.base_pct is not None and len(view.schedule) > 1:
+    if MODE == "service":
+        render_service()
+    else:
+        if need_item():
+            view, row = VIEW, SEL
+            st.markdown(f'<div class="card"><h3>{html.escape(view.product)} <span class="hs">HS {view.hs6}</span></h3>{badge_html(view)}'
+                        f'<span class="badge" style="background:#94A3B8">{html.escape(view.direction)}</span></div>', unsafe_allow_html=True)
+            k1, k2, k3, k4 = st.columns(4)
+            k1.markdown(kpi(t(L, "before"), view.base_label), unsafe_allow_html=True)
+            k2.markdown(kpi(t(L, "under"), view.cepa_label, "", "gold"), unsafe_allow_html=True)
+            k3.markdown(kpi(t(L, "origin_rule"), view.origin_rule, view.origin_row, "navy"), unsafe_allow_html=True)
+            k4.markdown(kpi("Trade FY 2025-26", f"USD {float(row['fy2526_usd_mn']):,.1f} mn", f"FY 2024-25: {float(row['fy2425_usd_mn']):,.1f} mn"), unsafe_allow_html=True)
+            for f in view.flags:
+                cls = "bad" if any(w in str(f).lower() for w in ("prohibit", "excluded", "protection fee")) else ""
+                st.markdown(f'<div class="note {cls}">{html.escape(str(f))}</div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="summary"><div class="t">{html.escape(t(L, "summary"))}</div>{plain_summary(view, row)}</div>', unsafe_allow_html=True)
+            st.caption(t(L, "official_links"))
+            link_row(LINKS["I2O" if DIRECTION == "India to Oman" else "O2I"], "goods")
+            st.markdown(f'<div class="src">{t(L, "source")}: {html.escape(view.source)} · {t(L, "as_of")} {view.as_of} · {t(L, "disclaimer")}</div>', unsafe_allow_html=True)
+
+            st.markdown("### " + t(L, "saving_ship"))
+            cA, cB = st.columns([1, 1.25])
+            with cA:
+                value = st.slider(f"{t(L, 'value')} ({cur})", 1000, 5_000_000, 100_000, step=1000, key="g_val_sl")
+                value = st.number_input("Exact value", min_value=0.0, value=float(value), step=1000.0, key="g_val")
+                n_ship = st.slider(t(L, "shipments"), 1, 52, 12, key="g_n")
+                default_base = view.base_pct if view.base_pct is not None else 0.0
+                base_in = st.number_input(t(L, "base_user") if view.user_base_needed else t(L, "before") + " (%)", min_value=0.0, max_value=500.0,
+                                          value=float(default_base), step=0.5, key=f"g_base_{row['hs6']}_{DIRECTION}")
+                cepa_in = st.number_input(t(L, "under") + " (%)", min_value=0.0, max_value=500.0, value=float(view.cepa_pct_now) if view.cepa_pct_now is not None else 0.0,
+                                          step=0.5, disabled=view.cepa_pct_now is None, key=f"g_cepa_{row['hs6']}_{DIRECTION}")
+            with cB:
+                if view.benefit == "blocked":
+                    st.markdown('<div class="note bad">Oman prohibits import of this product, so no saving is shown.</div>', unsafe_allow_html=True)
+                elif view.cepa_pct_now is None:
+                    st.markdown(f'<div class="note">{t(L, "not_verified")}: no numeric CEPA rate for this line.</div>', unsafe_allow_html=True)
+                else:
+                    usd = user_amount_to_usd(value)
+                    if usd is None:
+                        st.warning("Enter the INR per USD rate in Settings.")
+                    else:
+                        s_ship = core.saving(usd, base_in, cepa_in)
+                        assert abs(s_ship - core.saving_check(usd, base_in, cepa_in)) < 0.01
+                        m1, m2 = st.columns(2)
+                        m1.markdown(kpi(t(L, "saving_ship"), money(s_ship), f"{base_in:g}% to {cepa_in:g}%", "gold"), unsafe_allow_html=True)
+                        m2.markdown(kpi(t(L, "saving_year"), money(s_ship * n_ship), f"{n_ship} shipments", "gold"), unsafe_allow_html=True)
+                        fig = go.Figure(go.Bar(x=["Before CEPA", "Under CEPA"], y=[base_in, cepa_in], marker_color=[C["slate"], C["teal"]],
+                                               text=[f"{base_in:g}%", f"{cepa_in:g}%"], textposition="outside"))
+                        style_fig(fig, 240, "Duty rate, before and under CEPA")
+                        fig.update_yaxes(title="%", rangemode="tozero")
+                        st.plotly_chart(fig, width="stretch")
+            if view.cepa_pct_now is not None and view.schedule and len(view.schedule) > 1 and view.base_pct is not None:
+                usd = user_amount_to_usd(value)
+                if usd is not None:
                     tl = core.savings_timeline(usd * n_ship, base_in, view.schedule)
-                    fig = go.Figure(go.Bar(x=[a for a, _, _ in tl], y=[core.from_usd(s, cur, omr_per_usd, inr_per_usd) or 0 for _, _, s in tl],
-                                           marker_color=PALETTE["primary2"], text=[f"{p:g}%" for _, p, _ in tl], textposition="outside"))
-                    fig.update_layout(title="Savings timeline (indicative annual steps)", height=340, margin=dict(l=10, r=10, t=50, b=10),
-                                      plot_bgcolor="white", yaxis_title=cur, font=dict(family="Inter"))
+                    fig = go.Figure(go.Bar(x=[a for a, _, _ in tl], y=[core.from_usd(s, cur, omr_per_usd, inr_per_usd) or 0 for _, _, s in tl], marker_color=C["teal"],
+                                           text=[f"{p:g}%" for _, p, _ in tl], textposition="outside", hovertemplate="%{x}<br>Saving: %{y:,.0f}<extra></extra>"))
+                    style_fig(fig, 340, "Saving by year as the duty phases down (indicative steps)")
+                    fig.update_yaxes(title=cur)
                     st.plotly_chart(fig, width="stretch")
-                    st.caption("Phasing steps are indicative: the tariff legend shows annual steps; confirm the exact schedule in the CEPA annex.")
-        st.markdown("#### " + t(L, "ask"))
-        qq = st.text_input(t(L, "ask"), placeholder=t(L, "ask_ph"), key="g_q", label_visibility="collapsed")
-        if qq:
-            ans, used = ai.grounded_answer(qq, view_dict(view, row), L, key if use_ai else None)
-            st.markdown(f'<div class="card">{html.escape(ans).replace(chr(10), "<br>")}</div>', unsafe_allow_html=True)
-            st.caption("AI-generated from the stored record and checked in code." if used else t(L, "ai_off"))
-        report_form("goods")
+                    st.caption("Phasing steps are indicative annual steps; confirm the exact schedule in the CEPA annex.")
 
-        # one-page report (P7)
-        rep = f"""<html><head><meta charset="utf-8"><title>CEPA Finder report</title></head><body style="font-family:Arial;max-width:760px;margin:30px auto">
-<h2>CEPA Finder: one-page report</h2><p><b>{html.escape(view.product)}</b> (HS {view.hs6}), {html.escape(view.direction)}</p>
-<table border="1" cellpadding="6" cellspacing="0"><tr><td>Duty before CEPA</td><td>{html.escape(view.base_label)}</td></tr>
-<tr><td>Duty under CEPA</td><td>{html.escape(view.cepa_label)}</td></tr><tr><td>Origin rule</td><td>{html.escape(view.origin_rule)} ({html.escape(view.origin_row)})</td></tr></table>
-<p>{'<br>'.join(html.escape(str(f)) for f in view.flags)}</p>
-<p>Source: {html.escape(view.source)}. Updated as of {view.as_of}.</p><p><i>{core.DISCLAIMER}</i></p></body></html>"""
-        st.download_button(t(L, "download") + " (report, HTML)", rep, file_name=f"cepa_finder_{view.hs6}.html", mime="text/html")
-
-    st.divider()
-    with st.expander("G7  Invoice scan for savings (paste lines: description, value in your currency)"):
-        st.caption("Use anonymised or public sample data only. Nothing is stored. Each match needs your confirmation.")
-        txt = st.text_area("One line per item", value="rice, 20000\npolyethylene granules, 50000", key="inv_txt", height=100)
-        lines = [l.strip() for l in txt.splitlines() if l.strip()]
-        rows = []
-        for l in lines:
-            parts = [p.strip() for p in l.rsplit(",", 1)]
-            if len(parts) != 2:
-                continue
+            st.markdown("### " + t(L, "ask"))
+            rec = dict(direction=view.direction, hs6=view.hs6, product=view.product, before=view.base_label, under=view.cepa_label, origin_rule=view.origin_rule,
+                       source=view.source, as_of=view.as_of, flags=view.flags)
             try:
-                v = float(parts[1].replace(",", ""))
-            except ValueError:
-                continue
-            h = core.search_items(FRAME, parts[0], 1)
-            if h.empty:
-                rows.append(dict(line=parts[0], value=v, match=core.OUTSIDE_SAMPLE, hs6="", confirm=False))
-            else:
-                rows.append(dict(line=parts[0], value=v, match=h.iloc[0]["product"], hs6=h.iloc[0]["hs6"], confirm=False))
-        if rows:
-            edited = st.data_editor(pd.DataFrame(rows), disabled=["line", "value", "match", "hs6"], hide_index=True, width="stretch", key="inv_ed")
-            tot, unit = 0.0, 0
-            for r in edited.itertuples():
-                if r.confirm and r.hs6:
-                    rv = core.rate_view(FRAME[FRAME["hs6"] == r.hs6].iloc[0])
-                    usd = user_amount_to_usd(r.value)
-                    if usd is not None and rv.base_pct is not None and rv.cepa_pct_now is not None:
-                        tot += core.saving(usd, rv.base_pct, rv.cepa_pct_now)
-                        unit += 1
-            st.metric("Saving on confirmed lines", money(tot), f"{unit} lines")
-
-    with st.expander("G8  Missed savings finder (upload CSV: hs6, value_usd, claimed_cepa yes/no)"):
-        up = st.file_uploader("Past shipments (CSV)", type=["csv"], key="missed_up")
-        if up is not None:
-            try:
-                dfm = pd.read_csv(up, dtype={"hs6": str})
-                assert {"hs6", "value_usd", "claimed_cepa"} <= set(dfm.columns)
-                out, missed = [], 0.0
-                for r in dfm.itertuples():
-                    m = FRAME[FRAME["hs6"] == r.hs6]
-                    if m.empty:
-                        out.append((r.hs6, core.OUTSIDE_SAMPLE, 0.0)); continue
-                    rv = core.rate_view(m.iloc[0])
-                    s = core.saving(float(r.value_usd), rv.base_pct, rv.cepa_pct_now) if (rv.base_pct is not None and rv.cepa_pct_now is not None and rv.benefit in ("full", "phased")) else 0.0
-                    if str(r.claimed_cepa).lower() in ("no", "n", "false", "0"):
-                        missed += s
-                    out.append((r.hs6, rv.cepa_label, s))
-                st.dataframe(pd.DataFrame(out, columns=["hs6", "CEPA treatment", "possible saving (USD)"]), width="stretch")
-                st.metric("Possible unclaimed saving (USD)", f"{missed:,.2f}")
+                quick = st.pills("Quick questions", ["How soon does the duty reach zero?", "Do I need an origin certificate?", "What should I check first?"], key="g_pills", label_visibility="collapsed")
             except Exception:
-                st.error("Check the file: it needs the columns hs6, value_usd and claimed_cepa.")
+                quick = None
+            qq = st.text_input(t(L, "ask"), placeholder=t(L, "ask_ph"), key="g_q", label_visibility="collapsed")
+            q = qq or quick
+            if q:
+                ans, used = ai.grounded_answer(q, rec, L, key if use_ai else None)
+                st.markdown(f'<div class="card">{html.escape(ans).replace(chr(10), "<br>")}</div>', unsafe_allow_html=True)
+                st.caption("AI-generated from the stored record and checked in code." if used else t(L, "ai_off"))
+            report_form("goods")
+            rep = f"""<html><head><meta charset="utf-8"><title>CEPA Finder report</title></head><body style="font-family:Arial;max-width:760px;margin:30px auto">
+    <h2>CEPA Finder: one-page report</h2><p><b>{html.escape(view.product)}</b> (HS {view.hs6}), {html.escape(view.direction)}</p>
+    <table border="1" cellpadding="6" cellspacing="0"><tr><td>Duty before CEPA</td><td>{html.escape(view.base_label)}</td></tr>
+    <tr><td>Duty under CEPA</td><td>{html.escape(view.cepa_label)}</td></tr><tr><td>Origin rule</td><td>{html.escape(view.origin_rule)} ({html.escape(view.origin_row)})</td></tr></table>
+    <p>{'<br>'.join(html.escape(str(f)) for f in view.flags)}</p><p>Source: {html.escape(view.source)}. Updated as of {view.as_of}.</p><p><i>{core.DISCLAIMER}</i></p></body></html>"""
+            st.download_button(t(L, "download") + " (report, HTML)", rep, file_name=f"cepa_finder_{view.hs6}.html", mime="text/html")
 
-    with st.expander("G9 / G6  Alerts: prohibited, excluded, quota and partial lines in the sample"):
-        flagged = []
-        for _, r in FRAME.iterrows():
-            v = core.rate_view(r)
-            if v.benefit in ("blocked", "none", "check") or v.flags:
-                flagged.append(dict(hs6=v.hs6, product=v.product, treatment=v.cepa_label, notes="; ".join(map(str, v.flags))))
-        st.dataframe(pd.DataFrame(flagged), width="stretch", hide_index=True)
+        st.divider()
+        st.markdown("#### More goods tools")
+        with st.expander("G7  Invoice scan for savings"):
+            st.caption("Use anonymised or public sample data only. Nothing is stored. Each match needs your confirmation.")
+            txt = st.text_area("One line per item: description, value in your currency", value="rice, 20000\npolyethylene granules, 50000", key="inv_txt", height=100)
+            rows = []
+            for l in [x.strip() for x in txt.splitlines() if x.strip()]:
+                parts = [p.strip() for p in l.rsplit(",", 1)]
+                if len(parts) != 2:
+                    continue
+                try:
+                    v = float(parts[1].replace(",", ""))
+                except ValueError:
+                    continue
+                h = core.search_items(FRAME, parts[0], 1)
+                rows.append(dict(line=parts[0], value=v, match=core.OUTSIDE_SAMPLE if h.empty else h.iloc[0]["product"], hs6="" if h.empty else h.iloc[0]["hs6"], confirm=False))
+            if rows:
+                edited = st.data_editor(pd.DataFrame(rows), disabled=["line", "value", "match", "hs6"], hide_index=True, width="stretch", key="inv_ed")
+                tot, n_ok = 0.0, 0
+                for r in edited.itertuples():
+                    if r.confirm and r.hs6:
+                        rv = core.rate_view(FRAME[FRAME["hs6"] == r.hs6].iloc[0])
+                        usd = user_amount_to_usd(r.value)
+                        if usd is not None and rv.base_pct is not None and rv.cepa_pct_now is not None:
+                            tot += core.saving(usd, rv.base_pct, rv.cepa_pct_now)
+                            n_ok += 1
+                st.markdown(kpi("Saving on confirmed lines", money(tot), f"{n_ok} lines", "gold"), unsafe_allow_html=True)
+        with st.expander("G8  Missed savings finder (CSV: hs6, value_usd, claimed_cepa)"):
+            up = st.file_uploader("Past shipments (CSV)", type=["csv"], key="missed_up")
+            if up is not None:
+                try:
+                    dfm = pd.read_csv(up, dtype={"hs6": str})
+                    assert {"hs6", "value_usd", "claimed_cepa"} <= set(dfm.columns)
+                    out, missed = [], 0.0
+                    for r in dfm.itertuples():
+                        m = FRAME[FRAME["hs6"] == r.hs6]
+                        if m.empty:
+                            out.append((r.hs6, core.OUTSIDE_SAMPLE, 0.0)); continue
+                        rv = core.rate_view(m.iloc[0])
+                        s = core.saving(float(r.value_usd), rv.base_pct, rv.cepa_pct_now) if (rv.base_pct is not None and rv.cepa_pct_now is not None and rv.benefit in ("full", "phased")) else 0.0
+                        if str(r.claimed_cepa).lower() in ("no", "n", "false", "0"):
+                            missed += s
+                        out.append((r.hs6, rv.cepa_label, s))
+                    st.dataframe(pd.DataFrame(out, columns=["hs6", "CEPA treatment", "possible saving (USD)"]), width="stretch")
+                    st.markdown(kpi("Possible unclaimed saving (USD)", f"{missed:,.2f}", "", "gold"), unsafe_allow_html=True)
+                except Exception:
+                    st.error("Check the file: it needs the columns hs6, value_usd and claimed_cepa.")
+        with st.expander("G6 and G9  Alerts: prohibited, excluded, quota and partial lines"):
+            flagged = []
+            for _, r in FRAME.iterrows():
+                v = core.rate_view(r)
+                if v.benefit in ("blocked", "none", "check") or v.flags:
+                    flagged.append(dict(hs6=v.hs6, product=v.product, treatment=v.cepa_label, notes="; ".join(map(str, v.flags))))
+            st.dataframe(pd.DataFrame(flagged), width="stretch", hide_index=True)
+        with st.expander("G12  Opportunity finder"):
+            rows = []
+            for _, r in FRAME.iterrows():
+                v = core.rate_view(r)
+                if v.base_pct and v.cepa_pct_now is not None and v.benefit in ("full", "phased"):
+                    rows.append(dict(hs6=v.hs6, product=v.product, trade_usd_mn=float(r["fy2526_usd_mn"]), duty_cut_points=round(v.base_pct - v.cepa_pct_now, 2),
+                                     indicative_saving_usd_mn=round(float(r["fy2526_usd_mn"]) * (v.base_pct - v.cepa_pct_now) / 100, 3)))
+            opp = pd.DataFrame(rows).sort_values("indicative_saving_usd_mn", ascending=False).head(15) if rows else pd.DataFrame()
+            st.caption("Ranked by FY 2025-26 trade value times the duty cut. Indicative only.")
+            st.dataframe(opp, width="stretch", hide_index=True)
+        st.markdown("#### Guides")
+        gcols = st.columns(2)
+        for i, (ref, title) in enumerate((("G6", "Quota alerts"), ("G9", "Restricted goods and trade remedies"), ("G10", "Licences, standards, labelling, halal and health permits"), ("G11", "Pharmaceutical approval guide"))):
+            with gcols[i % 2]:
+                guide_card(ref, title)
 
-    with st.expander("G12  Opportunity finder"):
+
+    # ----------------------------------------------------------------------------- services tab
+    if MODE == "none":
+        st.markdown("### Services")
+        render_service()
+
+
+# ----------------------------------------------------------------------------- compare tab (up to 5 items)
+def _set_focus(lab: str) -> None:
+    st.session_state["focus"] = lab
+
+
+def _saving_for(view: core.RateView, usd_value: float | None):
+    if view.benefit == "blocked":
+        return None, "Prohibited"
+    if usd_value is None or view.base_pct is None or view.cepa_pct_now is None or view.benefit not in ("full", "phased"):
+        return None, "Not yet verified"
+    return core.saving(usd_value, view.base_pct, view.cepa_pct_now), ""
+
+
+def render_compare() -> None:
+    n_total = len(BASKET)
+    st.markdown(f'<div class="note info">Comparing {n_total} items from your basket. Click "Open in detail" to make one the item every other tab follows.</div>', unsafe_allow_html=True)
+    if GOODS_ITEMS:
+        st.markdown("### Goods")
+        c1, c2 = st.columns(2)
+        val = c1.number_input(f"Shipment value for each item ({cur})", min_value=0.0, value=100000.0, step=1000.0, key="cmp_val")
+        nsh = c2.slider(t(L, "shipments"), 1, 52, 12, key="cmp_n")
+        usd = user_amount_to_usd(val)
+        if usd is None:
+            st.warning("Enter the INR per USD rate in Settings.")
         rows = []
-        for _, r in FRAME.iterrows():
+        for r in GOODS_ITEMS:
             v = core.rate_view(r)
-            if v.base_pct and v.cepa_pct_now is not None and v.benefit in ("full", "phased"):
-                rows.append(dict(hs6=v.hs6, product=v.product, trade_usd_mn=float(r["fy2526_usd_mn"]),
-                                 duty_cut_points=round(v.base_pct - v.cepa_pct_now, 2),
-                                 indicative_saving_usd_mn=round(float(r["fy2526_usd_mn"]) * (v.base_pct - v.cepa_pct_now) / 100, 3)))
-        opp = pd.DataFrame(rows).sort_values("indicative_saving_usd_mn", ascending=False).head(15)
-        st.caption("Ranked by FY 2025-26 trade value times the duty cut. Indicative only.")
-        st.dataframe(opp, width="stretch", hide_index=True)
+            sav, why = _saving_for(v, usd)
+            cut = round(v.base_pct - v.cepa_pct_now, 2) if (v.base_pct is not None and v.cepa_pct_now is not None) else None
+            rows.append(dict(HS=v.hs6, Product=v.product, Treatment=CAT_WORD[core.category_of(v)], **{"Duty before": v.base_label, "Under CEPA": v.cepa_label,
+                             "Cut (points)": cut, "Origin rule": v.origin_rule, "Trade FY 2025-26 (USD mn)": float(r["fy2526_usd_mn"]),
+                             "Saving per shipment": None if sav is None else core.from_usd(sav, cur, omr_per_usd, inr_per_usd),
+                             "Saving per year": None if sav is None else core.from_usd(sav * nsh, cur, omr_per_usd, inr_per_usd), "Notes": why or "; ".join(map(str, v.flags))}))
+        gdf = pd.DataFrame(rows)
+        st.dataframe(gdf, width="stretch", hide_index=True, column_config={"Saving per shipment": st.column_config.NumberColumn(format="%.2f"), "Saving per year": st.column_config.NumberColumn(format="%.2f"),
+                                                                           "Trade FY 2025-26 (USD mn)": st.column_config.NumberColumn(format="%.1f")})
+        g1, g2 = st.columns(2)
+        names = [f"{x['HS']} {x['Product'][:22]}" for x in rows]
+        pb = [core.rate_view(r).base_pct for r in GOODS_ITEMS]
+        pc = [core.rate_view(r).cepa_pct_now for r in GOODS_ITEMS]
+        fig = go.Figure()
+        fig.add_trace(go.Bar(name="Before CEPA", x=names, y=[0 if x is None else x for x in pb], marker_color=C["slate"]))
+        fig.add_trace(go.Bar(name="Under CEPA", x=names, y=[0 if x is None else x for x in pc], marker_color=C["teal"]))
+        fig.update_layout(barmode="group", legend=dict(orientation="h", y=1.12))
+        style_fig(fig, 320, "Duty rate (%), before and under CEPA")
+        g1.plotly_chart(fig, width="stretch")
+        sav_year = [x["Saving per year"] or 0 for x in rows]
+        fig2 = go.Figure(go.Bar(x=names, y=sav_year, marker_color=C["gold"], text=[f"{v:,.0f}" for v in sav_year], textposition="outside"))
+        style_fig(fig2, 320, f"Indicative saving per year ({cur})")
+        g2.plotly_chart(fig2, width="stretch")
+        if any(sav_year):
+            best = max(range(len(rows)), key=lambda i: sav_year[i])
+            st.markdown(f'<div class="note good"><b>Largest indicative saving:</b> {html.escape(rows[best]["Product"])} (HS {rows[best]["HS"]}), about {cur} {sav_year[best]:,.0f} a year at {nsh} shipments of {cur} {val:,.0f}. '
+                        f'Based on the same value for every item; use your own values in the Product tab.</div>', unsafe_allow_html=True)
+        st.download_button("Download goods comparison (CSV)", gdf.to_csv(index=False), file_name="cepa_goods_comparison.csv", mime="text/csv", key="cmp_csv")
+    if SERV_ITEMS:
+        st.markdown("### Services")
+        srows = []
+        for r in SERV_ITEMS:
+            srows.append({"Sector": r["sector"], "CPC": r["cpc"], "Group": r["group"], "Foreign ownership (mode 3)": r["mode3_foreign_equity"],
+                          "Limit (%)": core.equity_limit_pct(r["mode3_foreign_equity"]), "Staff (mode 4)": r["mode4"], "Modes 1 and 2": _m12(r)})
+        sdf = pd.DataFrame(srows)
+        st.dataframe(sdf, width="stretch", hide_index=True)
+        if sdf["Limit (%)"].notna().any():
+            fig3 = go.Figure(go.Bar(x=[x[:30] for x in sdf["Sector"]], y=sdf["Limit (%)"].fillna(0), marker_color=C["teal"]))
+            style_fig(fig3, 280, "Maximum foreign ownership allowed (%)")
+            st.plotly_chart(fig3, width="stretch")
+        st.download_button("Download services comparison (CSV)", sdf.to_csv(index=False), file_name="cepa_services_comparison.csv", mime="text/csv", key="cmp_csv_s")
+    st.markdown("#### Open one item in detail")
+    cols = st.columns(len(BASKET))
+    for col, (_, lab) in zip(cols, BASKET):
+        col.button(lab[:30], key=f"open_{lab}", on_click=_set_focus, args=(lab,), width="stretch", type="primary" if lab == focus else "secondary")
+    st.caption("All figures come from the same verified tables as the Product tab. " + core.DISCLAIMER)
 
-    for ref, name in (("G10", "Licences, standards, labelling, halal and health permits"), ("G11", "Pharmaceutical approval guide")):
-        with st.expander(f"{ref}  {name}"):
-            st.info(t(L, "hub_empty"))
 
-
-# ----------------------------------------------------------------------------- services tab
-with T_SERV:
-    st.info(t(L, "services_empty"))
-    st.dataframe(DATA["features"][DATA["features"]["tab"] == "Services"], width="stretch", hide_index=True)
-    st.caption("Reference: Oman has offered commitments in 127 services sub-sectors (PIB, 18 December 2025). Sector rows load from the verified services annexes.")
+with T_COMP:
+    if len(BASKET) < 2:
+        st.markdown('<div class="note info">Compare up to 5 products or services side by side. Pick two or more in the boxes at the top, in any mix of goods and services. '
+                    'Every other tab then follows the item you choose under "Working on".</div>', unsafe_allow_html=True)
+        if BASKET:
+            st.caption("You have 1 item so far.")
+    else:
+        render_compare()
 
 
 # ----------------------------------------------------------------------------- eligibility tab
 with T_ELIG:
-    erow = pick_item("elig", FRAME)
-    if erow is not None:
-        ev = core.rate_view(erow)
-        st.markdown(f'<div class="card"><h3>{html.escape(ev.product)} (HS {ev.hs6})</h3><b>{t(L, "origin_rule")}:</b> {html.escape(ev.origin_rule)}<br>'
-                    f'<span class="src">{html.escape(ev.origin_row)} · Annexure-B of Notification 48/2026-Customs (N.T.)</span></div>', unsafe_allow_html=True)
+    if len(BASKET) > 1:
+        ov_rows = [dict(Item=core.rate_view(r).product, Code=core.rate_view(r).hs6, Rule=core.rate_view(r).origin_rule, Source=core.rate_view(r).origin_row) for r in GOODS_ITEMS]
+        ov_rows += [dict(Item=r["sector"], Code=str(r["cpc"]), Rule="Ownership " + str(r["mode3_foreign_equity"]), Source=ANNEX) for r in SERV_ITEMS]
+        with st.expander("Origin rule or ownership limit for every item in your basket", expanded=True):
+            st.dataframe(pd.DataFrame(ov_rows), width="stretch", hide_index=True)
+            st.caption('The detailed test below is for the item chosen under "Working on".')
+    if MODE == "service":
+        service_eligibility()
+    elif need_item():
+        ev = VIEW
+        st.markdown(f'<div class="card"><h3>{html.escape(ev.product)} <span class="hs">HS {ev.hs6}</span></h3><b>{t(L, "origin_rule")}:</b> {html.escape(ev.origin_rule)}'
+                    f'<div class="src">{html.escape(ev.origin_row)} · Annexure-B of Notification 48/2026-Customs (N.T.)</div></div>', unsafe_allow_html=True)
         tri = ["Not sure", "Yes", "No"]
         a, b = st.columns(2)
-        wo = a.selectbox("Is the product wholly obtained in the exporting country?", tri, key="e_wo")
-        cl = b.selectbox("Did all non-originating materials change classification as the rule requires?", tri, key="e_cl")
+        wo = a.segmented_control("Wholly obtained in the exporting country?", tri, default="Not sure", key="e_wo") if hasattr(st, "segmented_control") else a.selectbox("Wholly obtained?", tri)
+        cl = b.segmented_control("Did all non-originating materials change classification as required?", tri, default="Not sure", key="e_cl") if hasattr(st, "segmented_control") else b.selectbox("Classification change?", tri)
+        wo, cl = wo or "Not sure", cl or "Not sure"
         c1, c2, c3, c4 = st.columns(4)
         fob = c1.number_input("FOB / Ex Works value", min_value=0.0, value=0.0, key="e_fob")
         vnm = c2.number_input("Non-originating materials", min_value=0.0, value=0.0, key="e_vnm")
         vom = c3.number_input("Originating materials", min_value=0.0, value=0.0, key="e_vom")
         dm = c4.number_input("Share of FOB that did not change class (%)", min_value=0.0, max_value=100.0, value=0.0, key="e_dm")
-        dc = st.selectbox("Goods shipped directly between the two countries?", tri, key="e_dc")
+        dc = st.segmented_control("Goods shipped directly between the two countries?", tri, default="Not sure", key="e_dc") if hasattr(st, "segmented_control") else "Not sure"
+        dc = dc or "Not sure"
         tri_map = {"Yes": True, "No": False, "Not sure": None}
-        if vnm > fob > 0 or vom > fob > 0:
+        if (vnm > fob > 0) or (vom > fob > 0):
             st.error("Material values cannot be above the FOB value.")
         else:
-            res = core.evaluate_origin(
-                ev.origin_rule, wholly_obtained=tri_map[wo], cls_changed=tri_map[cl], fob=fob or None, vnm=vnm if fob else None,
-                vom=vom if fob else None, non_orig_share_not_changed_pct=(dm if cl == "No" and dm > 0 else None),
-                direct_consignment=tri_map[dc])
-            kind = {"PASS": ("good", t(L, "pass")), "FAIL": ("bad", t(L, "fail")), "CANNOT DECIDE": ("", t(L, "cannot"))}[res.verdict]
-            st.markdown(f'<div class="note {kind[0]}"><b>{kind[1]}</b></div>', unsafe_allow_html=True)
+            res = core.evaluate_origin(ev.origin_rule, wholly_obtained=tri_map[wo], cls_changed=tri_map[cl], fob=fob or None, vnm=vnm if fob else None,
+                                       vom=vom if fob else None, non_orig_share_not_changed_pct=(dm if cl == "No" and dm > 0 else None), direct_consignment=tri_map[dc])
+            kind = {"PASS": ("good", t(L, "pass")), "FAIL": ("bad", t(L, "fail")), "CANNOT DECIDE": ("info", t(L, "cannot"))}[res.verdict]
+            st.markdown(f'<div class="note {kind[0]}" style="font-size:1.1rem"><b>{kind[1]}</b></div>', unsafe_allow_html=True)
+            if fob > 0:
+                down, up = core.value_addition(fob, vnm, vom)
+                fig = go.Figure()
+                fig.add_trace(go.Bar(x=["Build-down value addition", "Build-up value addition"], y=[down, up], marker_color=[C["teal"], C["navy2"]], text=[f"{down:.1f}%", f"{up:.1f}%"], textposition="outside"))
+                req = [a.get("va") for a in core.parse_rule(ev.origin_rule).alternatives if a.get("va") is not None]
+                if req:
+                    fig.add_hline(y=req[0], line_dash="dash", line_color=C["gold"], annotation_text=f"Build-down needs {req[0]:g}%")
+                    fig.add_hline(y=req[0] - 5, line_dash="dot", line_color=C["slate"], annotation_text=f"Build-up needs {req[0] - 5:g}%", annotation_position="bottom right")
+                style_fig(fig, 300, "Value addition against the rule")
+                fig.update_yaxes(range=[0, 105], title="%")
+                st.plotly_chart(fig, width="stretch")
             st.dataframe(pd.DataFrame(res.tests, columns=["Test", "Result", "Detail"]), width="stretch", hide_index=True)
             if res.gap:
                 st.markdown("**" + t(L, "gap") + "**")
                 for g in res.gap:
                     st.write("- " + g)
-            st.caption("Value addition follows the certificate template: build-down uses the value of non-originating materials as a share of FOB / Ex Works; build-up uses the value of originating materials, with a threshold 5 points lower. "
-                       "Exact Rule 4 wording to be confirmed. De minimis limit of 10% from Chapter 3. " + core.DISCLAIMER)
-        st.markdown("#### E5  Supplier confirmation")
-        msg = (f"Subject: Origin confirmation for HS {ev.hs6}\n\nPlease confirm, in writing, the origin details for {ev.product} (HS {ev.hs6}): "
-               f"whether it is wholly obtained or produced under the product-specific rule '{ev.origin_rule}', the value of non-originating materials as a share of FOB / Ex Works, "
-               "and whether the goods will be shipped directly. We need this to claim CEPA treatment.")
+            st.caption("Value addition follows the certificate template (build-down from non-originating materials, build-up from originating materials, threshold 5 points lower). Exact Rule 4 wording to be confirmed. De minimis limit 10%. " + core.DISCLAIMER)
+        st.markdown("#### E5  Ask your supplier to confirm")
+        msg = (f"Subject: Origin confirmation for HS {ev.hs6}\n\nPlease confirm, in writing, the origin details for {ev.product} (HS {ev.hs6}): whether it is wholly obtained or produced under the "
+               f"product-specific rule '{ev.origin_rule}', the value of non-originating materials as a share of FOB / Ex Works, and whether the goods will be shipped directly. We need this to claim CEPA treatment.")
         st.text_area("Message to your supplier", msg, height=140, key="e_msg")
         st.link_button("Open in email app", "mailto:?" + urllib.parse.urlencode({"subject": f"Origin confirmation for HS {ev.hs6}", "body": msg}, quote_via=urllib.parse.quote))
 
 
 # ----------------------------------------------------------------------------- passport tab
 with T_PASS:
-    st.markdown("#### P1 / P5 / P6  Checklists")
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        st.markdown("**Before shipping**")
-        for i, s in enumerate(["Confirm the 6-digit HS code and tariff line", "Run the origin check and keep the figures (cost statement if value addition is used)",
-                               "Confirm the goods will ship directly", "Prepare the proof of origin (Certificate of Origin template)", "Check prohibitions, quotas and licences"]):
-            st.checkbox(s, key=f"pre{i}")
-    with c2:
-        st.markdown("**At clearance**")
-        for i, s in enumerate(["Proof of origin with the 6-digit HS code and origin criterion (WO or PSR)", "Commercial invoice and packing list (standard shipping documents, general practice)",
-                               "Transport document", "Importer claims the CEPA rate on the customs declaration"]):
-            st.checkbox(s, key=f"clr{i}")
-    with c3:
-        st.markdown("**After clearance**")
-        for i, s in enumerate(["Keep origin records for 5 years", "Reply to any origin verification request within 10 working days", "Track the proof of origin validity"]):
-            st.checkbox(s, key=f"post{i}")
-    st.caption("Retention of 5 years, 10-working-day reply and 12-month certificate validity are from the CEPA Chapter 3 text and CAROTAR (see Source status). Other items are standard practice.")
-    st.markdown("#### P4  Proof of origin validity tracker")
-    issue = st.date_input("Date of issue", value=dt.date.today(), key="p_issue")
-    expiry = dt.date(issue.year + 1, issue.month, min(issue.day, 28)) if (issue.month == 2 and issue.day == 29) else dt.date(issue.year + 1, issue.month, issue.day)
-    days = (expiry - dt.date.today()).days
-    st.markdown(f'<div class="note {"good" if days > 30 else "bad" if days < 0 else ""}">Valid until {expiry.isoformat()} ({days} days left). Validity: 12 months from issue.</div>', unsafe_allow_html=True)
-    st.markdown("#### P3  Draft certificate details")
-    prow = pick_item("pass", FRAME)
-    with st.form("cert"):
-        a, b = st.columns(2)
-        exporter = a.text_input("1. Exporter (name, address, country)")
-        producer = b.text_input("2. Producer (name, address, country)")
-        consignee = a.text_input("3. Consignee")
-        invoice = b.text_input("7. Invoice number and date")
-        criterion = st.selectbox("10. Origin criterion", ["WO", "PSR"])
-        cumul = st.selectbox("5. Bilateral cumulation used?", ["No", "Yes"])
-        ok = st.form_submit_button("Build draft")
-    if ok:
-        draft = pd.DataFrame([
-            ("1 Exporter", exporter), ("2 Producer", producer), ("3 Consignee", consignee), ("5 Cumulation", cumul), ("7 Invoice", invoice),
-            ("8 HS code (6 digits)", prow["hs6"] if prow is not None else ""), ("9 Description", prow["product"] if prow is not None else ""), ("10 Origin criterion", criterion)],
-            columns=["Box", "Entry"])
-        st.dataframe(draft, width="stretch", hide_index=True)
-        st.caption("Draft for your own preparation. Nothing is stored. The issuing authority's form is the one that counts.")
+    if MODE == "service":
+        service_passport()
+    else:
+        if len(GOODS_ITEMS) > 1:
+            st.markdown("#### Documents by item")
+            st.dataframe(pd.DataFrame([dict(HS=core.rate_view(r).hs6, Product=core.rate_view(r).product, **{"Origin criterion": core.rate_view(r).origin_rule,
+                                            "Proof of origin": "Required to claim CEPA rate", "Notes": "; ".join(map(str, core.rate_view(r).flags))}) for r in GOODS_ITEMS]),
+                         width="stretch", hide_index=True)
+        st.markdown("#### P1, P5, P6  Document checklists")
+        pre = ["Confirm the 6-digit HS code and tariff line", "Run the origin check and keep the figures (cost statement if value addition is used)", "Confirm the goods will ship directly",
+               "Prepare the proof of origin (Certificate of Origin template)", "Check prohibitions, quotas and licences"]
+        clr = ["Proof of origin showing the 6-digit HS code and origin criterion (WO or PSR)", "Commercial invoice and packing list (standard shipping documents)", "Transport document",
+               "Importer claims the CEPA rate on the customs declaration"]
+        if DIRECTION == "Oman to India":
+            clr.append("Declare supporting document code 861020 in the Bill of Entry to claim the benefit (ICES Advisory 33/2026)")
+        post = ["Keep origin records for 5 years", "Reply to any origin verification request within 10 working days", "Track the proof of origin validity (12 months)"]
+        ticked = 0
+        cols = [st.container() for _ in range(3)]
+        for col, title, items, pfx in zip(cols, ("Before shipping", "At clearance", "After clearance"), (pre, clr, post), ("pre", "clr", "post")):
+            with col:
+                st.markdown(f"**{title}**")
+                for i, s in enumerate(items):
+                    ticked += int(st.checkbox(s, key=f"{pfx}{i}_{DIRECTION}"))
+        total = len(pre) + len(clr) + len(post)
+        st.progress(ticked / total, text=f"{ticked} of {total} steps ticked")
+        st.caption("Retention of 5 years, the 10-working-day reply and 12-month validity are from the CEPA text and CAROTAR; supporting document code 861020 is from CBIC ICES Advisory 33/2026. Other items are standard practice.")
+        st.markdown("#### P4  Proof of origin validity tracker")
+        issue = st.date_input("Date of issue", value=dt.date.today(), key="p_issue")
+        try:
+            expiry = issue.replace(year=issue.year + 1)
+        except ValueError:
+            expiry = issue.replace(year=issue.year + 1, day=28)
+        days = (expiry - dt.date.today()).days
+        st.markdown(f'<div class="note {"good" if days > 30 else "bad" if days < 0 else ""}">Valid until {expiry.isoformat()} ({days} days left). Validity: 12 months from issue.</div>', unsafe_allow_html=True)
+        st.markdown("#### P3  Draft certificate details")
+        if SEL is None:
+            st.markdown(f'<div class="note info">{html.escape(t(L, "pick_prompt"))}</div>', unsafe_allow_html=True)
+        with st.form("cert"):
+            a, b = st.columns(2)
+            exporter = a.text_input("1. Exporter (name, address, country)")
+            producer = b.text_input("2. Producer (name, address, country)")
+            consignee = a.text_input("3. Consignee")
+            invoice = b.text_input("7. Invoice number and date")
+            criterion = st.selectbox("10. Origin criterion", ["WO", "PSR"])
+            cumul = st.selectbox("5. Bilateral cumulation used?", ["No", "Yes"])
+            ok = st.form_submit_button("Build draft", type="primary")
+        if ok:
+            draft = pd.DataFrame([("1 Exporter", exporter), ("2 Producer", producer), ("3 Consignee", consignee), ("5 Cumulation", cumul), ("7 Invoice", invoice),
+                                  ] + [x for r in (GOODS_ITEMS or []) for x in (("8 HS code (6 digits)", r["hs6"]), ("9 Description", r["product"]), ("10 Origin criterion", criterion))],
+                                 columns=["Box", "Entry"])
+            st.dataframe(draft, width="stretch", hide_index=True)
+            st.download_button("Download draft (CSV)", draft.to_csv(index=False), file_name="certificate_draft.csv", mime="text/csv")
+            st.caption("Draft for your own preparation. Nothing is stored. The issuing authority's form is the one that counts.")
+        st.markdown("#### Guides")
+        guide_card("P2", "Where to apply for the proof of origin, and its validity")
 
 
 # ----------------------------------------------------------------------------- tax tab
 with T_TAX:
-    trow = pick_item("tax", FRAME)
-    if trow is not None:
-        tv = core.rate_view(trow)
-        st.markdown(f"**{tv.product}** (HS {tv.hs6}), {DIRECTION}")
-        c1, c2, c3 = st.columns(3)
-        cif = c1.number_input(f"CIF value ({cur})", min_value=0.0, value=100000.0, step=1000.0, key="t_cif")
-        extra = c2.number_input(f"Extra freight not in CIF ({cur})", min_value=0.0, value=0.0, key="t_fr")
-        recov = c3.checkbox("Import tax is recoverable as credit", value=True, key="t_rec")
-        cif_usd, extra_usd = user_amount_to_usd(cif), user_amount_to_usd(extra)
-        if cif_usd is None or extra_usd is None:
-            st.warning("Enter the INR per USD rate in the sidebar.")
-        elif DIRECTION == "Oman to India":
-            bcd = trow["cepa_bcd_pct"] if pd.notna(trow["cepa_bcd_pct"]) and trow["cepa_bcd_pct"] != "" else None
-            aidc = trow["cepa_aidc_pct"] if pd.notna(trow["cepa_aidc_pct"]) and trow["cepa_aidc_pct"] != "" else None
-            d1, d2, d3, d4 = st.columns(4)
-            bcd_in = d1.number_input("Basic duty (%)", min_value=0.0, value=float(bcd) if bcd is not None else 0.0, key=f"t_bcd_{trow['hs6']}")
-            aidc_in = d2.number_input("AIDC (%)", min_value=0.0, value=float(aidc) if aidc is not None else 0.0, key=f"t_aidc_{trow['hs6']}")
-            sws_in = d3.number_input("Surcharge on basic duty (%), user-entered", min_value=0.0, value=0.0, key="t_sws")
-            igst_in = d4.number_input("IGST (%), user-entered", min_value=0.0, value=0.0, key="t_igst")
-            if bcd is None:
-                st.markdown(f'<div class="note">{t(L, "not_verified")}: no basic duty in the data for this line. Enter it yourself.</div>', unsafe_allow_html=True)
-            res = core.landed_cost_india_import(cif_usd, bcd_in, aidc_in, sws_in, igst_in, extra_usd, recov)
-            labels = {"assessable_value": "Assessable value", "basic_duty": "Basic duty", "aidc": "AIDC", "surcharge": "Surcharge", "igst": "IGST",
-                      "cash_paid": "Cash paid at import", "recoverable_credit": "Recoverable credit", "landed_cost": "Landed cost"}
-        else:
-            duty_default = tv.cepa_pct_now if tv.cepa_pct_now is not None else 0.0
-            d1, d2, d3 = st.columns(3)
-            duty_in = d1.number_input("Customs duty (%)", min_value=0.0, value=float(duty_default), key=f"t_duty_{trow['hs6']}")
-            exc_in = d2.number_input("Excise (%), user-entered", min_value=0.0, value=0.0, key="t_exc")
-            vat_in = d3.number_input("VAT (%), user-entered", min_value=0.0, value=0.0, key="t_vat")
-            res = core.landed_cost_oman_import(cif_usd, duty_in, exc_in, vat_in, extra_usd, recov)
-            labels = {"assessable_value": "Assessable value", "customs_duty": "Customs duty", "excise": "Excise", "vat": "VAT",
-                      "cash_paid": "Cash paid at import", "recoverable_credit": "Recoverable credit", "landed_cost": "Landed cost"}
-        if cif_usd is not None and extra_usd is not None:
-            st.dataframe(pd.DataFrame([(labels[k], money(res[k])) for k in labels], columns=["Item", "Amount"]), width="stretch", hide_index=True)
-            st.caption("Rates marked user-entered are not taken from the verified tables. Order of charges to be confirmed in the Verification log. " + core.DISCLAIMER)
+    if MODE == "service":
+        st.markdown('<div class="note info">Services do not attract customs duty. The tax questions are GST or VAT, withholding tax and invoicing. Use the official sources below, then the invoice generator.</div>', unsafe_allow_html=True)
+        gcols = st.columns(2)
+        for i, (ref, title) in enumerate((("T4", "GST and VAT on services"), ("T5", "Oman withholding tax"), ("T6", "E-invoicing applicability and invoice fields"), ("T8", "Export benefits"))):
+            with gcols[i % 2]:
+                guide_card(ref, title)
+    else:
+        if need_item():
+            tv, trow = VIEW, SEL
+            st.markdown(f"**{tv.product}** (HS {tv.hs6}), {DIRECTION}")
+            c1, c2, c3 = st.columns(3)
+            cif = c1.number_input(f"CIF value ({cur})", min_value=0.0, value=100000.0, step=1000.0, key="t_cif")
+            extra = c2.number_input(f"Extra freight not in CIF ({cur})", min_value=0.0, value=0.0, key="t_fr")
+            recov = c3.checkbox("Import tax is recoverable as credit", value=True, key="t_rec")
+            cif_usd, extra_usd = user_amount_to_usd(cif), user_amount_to_usd(extra)
+            if cif_usd is None or extra_usd is None:
+                st.warning("Enter the INR per USD rate in Settings.")
+            else:
+                if DIRECTION == "Oman to India":
+                    bcd = trow["cepa_bcd_pct"] if pd.notna(trow["cepa_bcd_pct"]) and trow["cepa_bcd_pct"] != "" else None
+                    aidc = trow["cepa_aidc_pct"] if pd.notna(trow["cepa_aidc_pct"]) and trow["cepa_aidc_pct"] != "" else None
+                    d1, d2, d3, d4 = st.columns(4)
+                    bcd_in = d1.number_input("Basic duty (%)", min_value=0.0, value=float(bcd) if bcd is not None else 0.0, key=f"t_bcd_{trow['hs6']}")
+                    aidc_in = d2.number_input("AIDC (%)", min_value=0.0, value=float(aidc) if aidc is not None else 0.0, key=f"t_aidc_{trow['hs6']}")
+                    sws_in = d3.number_input("Surcharge on basic duty (%), user-entered", min_value=0.0, value=0.0, key="t_sws")
+                    igst_in = d4.number_input("IGST (%), user-entered", min_value=0.0, value=0.0, key="t_igst")
+                    if bcd is None:
+                        st.markdown(f'<div class="note">{t(L, "not_verified")}: no basic duty in the data for this line. Enter it yourself.</div>', unsafe_allow_html=True)
+                    res = core.landed_cost_india_import(cif_usd, bcd_in, aidc_in, sws_in, igst_in, extra_usd, recov)
+                    labels = {"assessable_value": "Assessable value", "basic_duty": "Basic duty", "aidc": "AIDC", "surcharge": "Surcharge", "igst": "IGST",
+                              "cash_paid": "Cash paid at import", "recoverable_credit": "Recoverable credit", "landed_cost": "Landed cost"}
+                    parts = [("Assessable value", res["assessable_value"]), ("Basic duty", res["basic_duty"]), ("AIDC", res["aidc"]), ("Surcharge", res["surcharge"]), ("IGST", res["igst"]), ("Credit recovered", -res["recoverable_credit"])]
+                else:
+                    duty_default = tv.cepa_pct_now if tv.cepa_pct_now is not None else 0.0
+                    d1, d2, d3 = st.columns(3)
+                    duty_in = d1.number_input("Customs duty (%)", min_value=0.0, value=float(duty_default), key=f"t_duty_{trow['hs6']}")
+                    exc_in = d2.number_input("Excise (%), user-entered", min_value=0.0, value=0.0, key="t_exc")
+                    vat_in = d3.number_input("VAT (%), user-entered", min_value=0.0, value=0.0, key="t_vat")
+                    res = core.landed_cost_oman_import(cif_usd, duty_in, exc_in, vat_in, extra_usd, recov)
+                    labels = {"assessable_value": "Assessable value", "customs_duty": "Customs duty", "excise": "Excise", "vat": "VAT", "cash_paid": "Cash paid at import",
+                              "recoverable_credit": "Recoverable credit", "landed_cost": "Landed cost"}
+                    parts = [("Assessable value", res["assessable_value"]), ("Customs duty", res["customs_duty"]), ("Excise", res["excise"]), ("VAT", res["vat"]), ("Credit recovered", -res["recoverable_credit"])]
+                k1, k2, k3 = st.columns(3)
+                k1.markdown(kpi("Cash paid at import", money(res["cash_paid"]), "", "navy"), unsafe_allow_html=True)
+                k2.markdown(kpi("Recoverable credit", money(res["recoverable_credit"]), "", ""), unsafe_allow_html=True)
+                k3.markdown(kpi("Landed cost", money(res["landed_cost"]), "", "gold"), unsafe_allow_html=True)
+                wf = go.Figure(go.Waterfall(x=[p[0] for p in parts] + ["Landed cost"], measure=["absolute"] + ["relative"] * (len(parts) - 1) + ["total"],
+                                            y=[core.from_usd(p[1], cur, omr_per_usd, inr_per_usd) or 0 for p in parts] + [0], connector=dict(line=dict(color=C["line"])),
+                                            increasing=dict(marker=dict(color=C["teal"])), decreasing=dict(marker=dict(color=C["ok"])), totals=dict(marker=dict(color=C["navy2"]))))
+                style_fig(wf, 340, "How the landed cost builds up")
+                wf.update_yaxes(title=cur)
+                st.plotly_chart(wf, width="stretch")
+                st.dataframe(pd.DataFrame([(labels[k], money(res[k])) for k in labels], columns=["Item", "Amount"]), width="stretch", hide_index=True)
+                st.caption("Rates marked user-entered are not taken from the verified tables. Order of charges to be confirmed in the Verification log. " + core.DISCLAIMER)
+        if MODE == "goods" and len(GOODS_ITEMS) > 1 and cif_usd is not None and extra_usd is not None:
+            st.markdown("#### Landed cost for every goods item in your basket")
+            lc_rows = []
+            for r in GOODS_ITEMS:
+                v = core.rate_view(r)
+                if DIRECTION == "Oman to India":
+                    b_ = r["cepa_bcd_pct"] if pd.notna(r["cepa_bcd_pct"]) and r["cepa_bcd_pct"] != "" else None
+                    a_ = r["cepa_aidc_pct"] if pd.notna(r["cepa_aidc_pct"]) and r["cepa_aidc_pct"] != "" else 0.0
+                    if b_ is None:
+                        lc_rows.append({"HS": v.hs6, "Product": v.product, "Duty used": "Not yet verified", "Cash paid at import": None, "Landed cost": None}); continue
+                    rr = core.landed_cost_india_import(cif_usd, float(b_), float(a_), sws_in, igst_in, extra_usd, recov)
+                    lc_rows.append({"HS": v.hs6, "Product": v.product, "Duty used": f"Basic {b_}% + AIDC {a_}%", "Cash paid at import": core.from_usd(rr["cash_paid"], cur, omr_per_usd, inr_per_usd), "Landed cost": core.from_usd(rr["landed_cost"], cur, omr_per_usd, inr_per_usd)})
+                else:
+                    if v.cepa_pct_now is None:
+                        lc_rows.append({"HS": v.hs6, "Product": v.product, "Duty used": "Not yet verified", "Cash paid at import": None, "Landed cost": None}); continue
+                    rr = core.landed_cost_oman_import(cif_usd, v.cepa_pct_now, exc_in, vat_in, extra_usd, recov)
+                    lc_rows.append({"HS": v.hs6, "Product": v.product, "Duty used": v.cepa_label, "Cash paid at import": core.from_usd(rr["cash_paid"], cur, omr_per_usd, inr_per_usd), "Landed cost": core.from_usd(rr["landed_cost"], cur, omr_per_usd, inr_per_usd)})
+            st.dataframe(pd.DataFrame(lc_rows), width="stretch", hide_index=True, column_config={"Cash paid at import": st.column_config.NumberColumn(format="%.2f"), "Landed cost": st.column_config.NumberColumn(format="%.2f")})
+            st.caption(f"Same CIF value ({cur} {cif:,.0f}) and the same user-entered rates for every item. Change them above.")
+        st.markdown("#### T7  Export duty: India petroleum levy")
+        st.markdown('<div class="note">Applies only to petrol, high speed diesel and ATF (items under HS 271012 and 271019). Revised about every fortnight; read the latest notification before relying on it. Other products under these codes: export levy not verified.</div>', unsafe_allow_html=True)
+        lev = DATA["levy"]
+        fig = go.Figure()
+        for col, name, color in (("diesel_saed_inr_per_litre", "Diesel", C["navy2"]), ("atf_saed_inr_per_litre", "ATF", C["teal"]), ("petrol_saed_inr_per_litre", "Petrol", C["gold"])):
+            fig.add_trace(go.Scatter(x=lev["effective_from"], y=lev[col], mode="lines+markers", name=name, line=dict(color=color, width=3, shape="hv")))
+        style_fig(fig, 300, "India's export levy on fuels, rupees per litre, by effective date")
+        st.plotly_chart(fig, width="stretch")
+        st.dataframe(lev, width="stretch", hide_index=True)
+        st.markdown("#### Guides")
+        gcols = st.columns(2)
+        for i, (ref, title) in enumerate((("T4", "GST and VAT on services"), ("T5", "Oman withholding tax"), ("T6", "E-invoicing applicability and invoice fields"), ("T8", "Export benefits"))):
+            with gcols[i % 2]:
+                guide_card(ref, title)
 
-    st.markdown("#### T7  Export duty: India petroleum levy")
-    st.caption("Applies only to petrol, high speed diesel and ATF (items under HS 271012 and 271019). Revised about every fortnight; read the latest notification before relying on it. Other products under these codes: export levy not verified.")
-    st.dataframe(DATA["levy"], width="stretch", hide_index=True)
-    for ref, name in (("T4", "GST and VAT on services"), ("T5", "Oman withholding tax"), ("T6", "E-invoicing applicability and invoice fields"), ("T8", "Export benefits")):
-        with st.expander(f"{ref}  {name}"):
-            st.info(t(L, "hub_empty"))
+
+with T_TAX:
+    st.divider()
+    render_invoice()
 
 
 # ----------------------------------------------------------------------------- business hub
@@ -504,27 +1121,23 @@ with T_HUB:
     with st.expander("B1  Export or set-up comparison", expanded=True):
         a, b, c = st.columns(3)
         price = a.number_input("Selling price per unit", min_value=0.0, value=100.0, key="b_p")
-        units = b.number_input("Units per year", min_value=0, value=10000, step=100, key="b_u")
+        units = b.slider("Units per year", 0, 100000, 10000, step=500, key="b_u")
         exp_cost = c.number_input("Unit cost if exported (incl. duty and freight)", min_value=0.0, value=80.0, key="b_ec")
         local_cost = a.number_input("Unit cost if produced locally", min_value=0.0, value=70.0, key="b_lc")
         setup = b.number_input("One-off set-up cost", min_value=0.0, value=500000.0, key="b_su")
         fixed = c.number_input("Annual fixed cost if set up locally", min_value=0.0, value=200000.0, key="b_fx")
-        p_exp = (price - exp_cost) * units
-        p_loc = (price - local_cost) * units - fixed
-        k1, k2 = st.columns(2)
-        k1.metric("Annual profit, export", f"{p_exp:,.0f}")
-        k2.metric("Annual profit, set up locally", f"{p_loc:,.0f}")
+        p_exp, p_loc = (price - exp_cost) * units, (price - local_cost) * units - fixed
+        fig = go.Figure(go.Bar(x=["Export", "Set up locally"], y=[p_exp, p_loc], marker_color=[C["slate"], C["teal"]], text=[f"{p_exp:,.0f}", f"{p_loc:,.0f}"], textposition="outside"))
+        style_fig(fig, 280, "Annual profit")
+        st.plotly_chart(fig, width="stretch")
         gain = p_loc - p_exp
-        st.write("Payback on set-up: " + (f"{setup / gain:.1f} years" if gain > 0 else "no payback at these inputs"))
-        st.caption("All figures are your own inputs. " + core.DISCLAIMER)
+        st.markdown(f'<div class="note info">Payback on set-up: <b>{f"{setup / gain:.1f} years" if gain > 0 else "no payback at these inputs"}</b>. All figures are your own inputs. {core.DISCLAIMER}</div>', unsafe_allow_html=True)
     with st.expander("B5  My CEPA roadmap"):
         goal = st.multiselect("What do you want to do?", ["Export goods", "Import goods", "Offer services", "Send staff", "Start a business", "Use a GI product"], key="rm")
         steps = {"Export goods": ["Confirm the HS line", "Check the Oman duty and phasing", "Run the origin check", "Prepare the proof of origin"],
                  "Import goods": ["Confirm the HS line", "Check India's notified rate and any quota", "Ask the supplier for origin confirmation", "Claim the rate at customs"],
-                 "Offer services": ["Check market access and ownership rules", "Check mobility provisions for your staff"],
-                 "Send staff": ["Check professional mobility provisions", "Check visa category"],
-                 "Start a business": ["Choose export or local set-up (B1)", "Check set-up steps and tax treaty"],
-                 "Use a GI product": ["Check GI status", "Check the export rules for the product"]}
+                 "Offer services": ["Check market access and ownership rules", "Check mobility provisions for your staff"], "Send staff": ["Check professional mobility provisions", "Check visa category"],
+                 "Start a business": ["Choose export or local set-up (B1)", "Check set-up steps and tax treaty"], "Use a GI product": ["Check GI status", "Check the export rules for the product"]}
         for g in goal:
             st.markdown(f"**{g}**")
             for s in steps[g]:
@@ -541,65 +1154,111 @@ with T_HUB:
             log_event("ntb_report", nt)
             st.success(t(L, "thanks"))
     with st.expander("B12  Startup Launchpad: opportunity score"):
-        orow = pick_item("hub", FRAME)
-        if orow is not None:
-            ov = core.rate_view(orow)
+        if MODE == "none":
+            st.markdown(f'<div class="note info">{html.escape(t(L, "pick_prompt"))}</div>', unsafe_allow_html=True)
+        elif MODE == "service":
+            lim_sv = core.equity_limit_pct(SROW["mode3_foreign_equity"])
+            own_pts = 5 if lim_sv == 100 else 4 if (lim_sv and lim_sv >= 70) else 2 if lim_sv else 1
+            d1, d2 = st.columns(2)
+            demand = d1.slider("Demand (1 to 5)", 1, 5, 3, key="sc_ds")
+            margin = d2.slider("Margin (1 to 5)", 1, 5, 3, key="sc_ms")
+            score = round((demand + margin + own_pts + 3) / 20 * 100)
+            gauge = go.Figure(go.Indicator(mode="gauge+number", value=score, gauge=dict(axis=dict(range=[0, 100]), bar=dict(color=C["teal"]),
+                                           steps=[dict(range=[0, 40], color="#FEE2E2"), dict(range=[40, 70], color="#FEF3C7"), dict(range=[70, 100], color="#DCFCE7")])))
+            style_fig(gauge, 240, f"Opportunity score: {SROW['sector'][:50]}")
+            st.plotly_chart(gauge, width="stretch")
+            st.caption("Score = demand + margin + ownership room (from the host country's schedule) + 3 points for staff mobility rules, out of 20. Illustrative weights.")
+        else:
+            ov = VIEW
             d1, d2 = st.columns(2)
             demand = d1.slider("Demand (1 to 5)", 1, 5, 3, key="sc_d")
             margin = d2.slider("Margin (1 to 5)", 1, 5, 3, key="sc_m")
             duty_pts = 5 if ov.benefit == "full" else 3 if ov.benefit == "phased" else 0
             origin_pts = 5 if ov.origin_rule.startswith("WO") else 3 if "VA 40" in ov.origin_rule else 2
-            blocked = ov.benefit == "blocked"
-            score = 0 if blocked else round((demand + margin + duty_pts + origin_pts) / 20 * 100)
-            st.metric("Opportunity score", f"{score} / 100")
-            st.caption("Score = demand + margin + CEPA duty benefit + origin rule ease, each up to 5 points. Ownership limits need services data. Illustrative scoring, shown so you can change the weights.")
+            score = 0 if ov.benefit == "blocked" else round((demand + margin + duty_pts + origin_pts) / 20 * 100)
+            gauge = go.Figure(go.Indicator(mode="gauge+number", value=score, gauge=dict(axis=dict(range=[0, 100]), bar=dict(color=C["teal"]),
+                                           steps=[dict(range=[0, 40], color="#FEE2E2"), dict(range=[40, 70], color="#FEF3C7"), dict(range=[70, 100], color="#DCFCE7")])))
+            style_fig(gauge, 240, f"Opportunity score: {ov.product}")
+            st.plotly_chart(gauge, width="stretch")
+            st.caption("Score = demand + margin + CEPA duty benefit + origin-rule ease, each up to 5 points. Ownership limits come from the Services tab. Illustrative weights.")
+        if len(BASKET) > 1:
+            dm = st.session_state.get("sc_d", st.session_state.get("sc_ds", 3)); mg = st.session_state.get("sc_m", st.session_state.get("sc_ms", 3))
+            sc_names, sc_vals = [], []
+            for r in GOODS_ITEMS:
+                v_ = core.rate_view(r)
+                dp = 5 if v_.benefit == "full" else 3 if v_.benefit == "phased" else 0
+                op = 5 if v_.origin_rule.startswith("WO") else 3 if "VA 40" in v_.origin_rule else 2
+                sc_names.append(f"{v_.hs6} {v_.product[:20]}"); sc_vals.append(0 if v_.benefit == "blocked" else round((dm + mg + dp + op) / 20 * 100))
+            for r in SERV_ITEMS:
+                lm = core.equity_limit_pct(r["mode3_foreign_equity"])
+                op_ = 5 if lm == 100 else 4 if (lm and lm >= 70) else 2 if lm else 1
+                sc_names.append(str(r["sector"])[:24]); sc_vals.append(round((dm + mg + op_ + 3) / 20 * 100))
+            figb = go.Figure(go.Bar(x=sc_names, y=sc_vals, marker_color=C["teal"], text=sc_vals, textposition="outside"))
+            style_fig(figb, 280, "Opportunity score for every item in your basket (same demand and margin)")
+            figb.update_yaxes(range=[0, 110])
+            st.plotly_chart(figb, width="stretch")
     with st.expander("B7  Insights (this session)"):
         st.write(st.session_state.get("counts", {}))
         st.caption("Session counters only. No personal data.")
-    for _, r in DATA["features"][DATA["features"]["tab"] == "Business hub"].iterrows():
-        if "Shell" in r["prototype_status"] or r["ref"] in ("B6", "B8"):
-            with st.expander(f"{r['ref']}  {r['feature']}"):
-                st.info(t(L, "hub_empty"))
+    st.markdown("#### Guides")
+    hub = (("B2", "Starting a business in Oman or India"), ("B3", "Tax and double taxation treaty guide"), ("B4", "RBI overseas investment checklist"), ("B6", "Change alerts"),
+           ("B8", "Transfer pricing and customs valuation alerts"), ("B11", "Advance ruling guidance"), ("B13", "GI product directory"), ("B14", "Startup support: Startup India and Oman Riyada"),
+           ("B15", "GI tag checker"), ("B16", "GI export guide"), ("B17", "GI registration guide"))
+    gcols = st.columns(2)
+    for i, (ref, title) in enumerate(hub):
+        with gcols[i % 2]:
+            guide_card(ref, title)
 
 
 # ----------------------------------------------------------------------------- help tab
 with T_HELP:
     st.markdown("#### Category letters (India to Oman)")
     st.dataframe(pd.DataFrame([(k, v) for k, v in core.LETTER_TEXT.items()], columns=["Letter", "Meaning"]), width="stretch", hide_index=True)
+    st.markdown("#### All 65 features and how to use them")
+    feat = DATA["features"]
+    cols_show = [c for c in ("ref", "feature", "how_to_use", "prototype_status") if c in feat.columns]
+    st.dataframe(feat[cols_show], width="stretch", hide_index=True)
     st.markdown("#### Data health")
-    checks = core.validate_dataset(DATA)
-    st.dataframe(pd.DataFrame(checks, columns=["Check", "OK", "Detail"]), width="stretch", hide_index=True)
-    st.markdown("#### Features and prototype status")
-    st.dataframe(DATA["features"], width="stretch", hide_index=True)
+    st.dataframe(pd.DataFrame(core.validate_dataset(DATA), columns=["Check", "OK", "Detail"]), width="stretch", hide_index=True)
     st.markdown("#### Sources")
-    st.write("Oman Customs Tariff 2026 (customs.gov.om); India Customs Notification 20/2026 (G.S.R. 423(E)); CEPA Annexes 2A and 2B and Chapter 3; "
-             "Customs Notification 48/2026 (G.S.R. 419(E)) with Annexure-B; India TradeStat (Department of Commerce); PIB release of 18 December 2025.")
+    st.write("Oman Customs Tariff 2026 (customs.gov.om); India Customs Notification 20/2026 (G.S.R. 423(E)); CEPA Annexes 2A, 2B and 8B and Chapter 3; Customs Notification 48/2026 (G.S.R. 419(E)) with Annexure-B; "
+             "CBIC ICES Advisory 33/2026; India TradeStat (Department of Commerce); PIB release of 18 December 2025.")
     st.markdown("#### Limits")
-    st.write("Sample of the top 100 items each way. Ten export lines are partial. Base duty for India imports and several tax rates are user-entered. "
-             "Phasing steps are indicative. " + core.DISCLAIMER)
-    st.markdown("#### Help")
+    st.write("Sample of the top 100 goods items each way. All 100 export lines were read in full against the Oman tariff. Base duty for India imports and several tax rates are user-entered. Phasing steps are indicative. "
+             "Services cover Oman's schedule (Annex 8B) and India's schedule (Annex 8A). " + core.DISCLAIMER)
     with st.expander("How do I use this tool?"):
-        st.write("Pick a direction, search a product or HS code, confirm the line, then read the duty, run the origin check and prepare the documents.")
+        st.write("Pick a direction, pick a product from the list, then read the duty, run the origin check, prepare the documents and see the tax. Every tab follows your pick.")
     with st.expander("What does 'Outside prototype sample' mean?"):
-        st.write("The prototype covers the top 100 items each way. Other products show no rate.")
+        st.write("The prototype covers the top 100 goods items each way. Other products show no rate.")
     report_form("help")
 
 
 # ----------------------------------------------------------------------------- admin tab
-with T_ADMIN:
-    st.markdown("#### C9  Rate update by Excel or CSV upload")
-    kind = st.selectbox("Dataset", ["imports", "exports"], key="up_kind")
-    up = st.file_uploader("Upload .xlsx or .csv", type=["xlsx", "csv"], key="up_file")
-    if up is not None:
-        try:
-            df_up = pd.read_excel(up, dtype={"hs6": str}) if up.name.endswith("xlsx") else pd.read_csv(up, dtype={"hs6": str})
-            errs = core.validate_upload(df_up, kind)
-            if errs:
-                st.error("Not accepted:\n- " + "\n- ".join(errs))
-            else:
-                st.success(f"{len(df_up)} rows passed the checks. Staged for review (not applied automatically).")
-                st.dataframe(df_up.head(20), width="stretch")
-        except Exception as e:  # noqa: BLE001
-            st.error(f"Could not read the file: {e}")
+if ADMIN_OK:
+  with T_ADMIN:
+      st.markdown("#### C9  Rate update by Excel or CSV upload")
+      kind = st.selectbox("Dataset", ["imports", "exports"], key="up_kind")
+      up = st.file_uploader("Upload .xlsx or .csv", type=["xlsx", "csv"], key="up_file")
+      if up is not None:
+          try:
+              df_up = pd.read_excel(up, dtype={"hs6": str}) if up.name.endswith("xlsx") else pd.read_csv(up, dtype={"hs6": str})
+              errs = core.validate_upload(df_up, kind)
+              if errs:
+                  st.error("Not accepted:\n- " + "\n- ".join(errs))
+              else:
+                  st.success(f"{len(df_up)} rows passed the checks. Staged for review (not applied automatically).")
+                  st.dataframe(df_up.head(20), width="stretch")
+          except Exception as e:  # noqa: BLE001
+              st.error(f"Could not read the file: {e}")
+
+
+if not ADMIN_OK and _admin_secret() and "admin" in st.query_params:
+    with st.expander("Staff sign-in"):
+        _pw = st.text_input("Password", type="password", key="admin_pw")
+        if _pw and hmac.compare_digest(_pw, _admin_secret()):
+            st.session_state["admin_ok"] = True
+            st.rerun()
+        elif _pw:
+            st.error("Wrong password.")
 
 st.markdown(f'<div class="disc">{t(L, "disclaimer")} · {t(L, "as_of")} {core.AS_OF}</div>', unsafe_allow_html=True)

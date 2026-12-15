@@ -1,47 +1,63 @@
-# CEPA Finder: starter code (hackathon prototype)
+# CEPA Finder (India-Oman CEPA Simplifier)
 
-Two-way India-Oman CEPA tool. Facts date from 14 December 2026. Demonstration only, not legal, tax or customs advice.
+Two-way tool for traders and service firms: what the India-Oman CEPA saves, whether a product qualifies, what to file. Built for the ICAI Muscat Chapter AI Hackathon. Facts date from **14 December 2026**. Demonstration only, not legal, tax or customs advice.
 
-## What is here
+## What is in the app
 
-| Path | Purpose |
+| Tab | What it does |
 | --- | --- |
-| `app.py` | Streamlit interface: nine tabs, three languages, direction switch |
-| `core.py` | Data loading, search, rate views, savings, origin test, landed cost, validation (pure Python) |
-| `ai.py` | Optional Gemini layer with number guard and offline fallback |
-| `i18n.py` | English, Arabic and Hindi interface strings (first draft; native review needed) |
-| `data/` | `exports.csv`, `imports.csv` (100 lines each), `petroleum_levy.csv`, `feature_registry.csv` (65 features) |
-| `tools/` | Data builders (`build_data.py`, `features_howto.py`) |
-| `tests/` | 20 tests: data checks, calculations, origin test, AI guard, app smoke tests |
-| `MASTER_PROMPT.md` | The long prompt for an AI builder |
-| `CEPA_Finder_Feature_List.xlsx` | All 65 features, how to use each, prototype status |
+| Overview | Concept, steps, how to use |
+| Product or service | Pick up to 5 items (goods and services mixed). Goods: duty before and under CEPA, phasing, quota text, origin rule, savings, invoice lines. Services: market access, foreign ownership limit, staff mobility, from the host country's schedule |
+| Compare | Side by side view of up to 5 items |
+| Check eligibility | Origin test (wholly obtained, change of classification, value addition, de minimis, direct transport); services check |
+| CEPA Passport | Checklists, draft certificate details, validity tracker, one-page report |
+| Tax and invoicing | Import duties and taxes, landed cost, export levy, invoice generator, guides |
+| Business hub | Guides and tools (treaty, RBI, GI, start-up, advance rulings) |
+| Sources and help | Sources, FAQ, glossary |
+| Admin (hidden) | Rate upload with validation. Needs `ADMIN_PASSWORD` and the address ending `?admin=1` |
+
+Languages: English, Hindi, Arabic (right to left). Direction: India to Oman and Oman to India. Currency: USD, OMR, INR.
+
+## Data (all in `data/`)
+
+| File | Rows | Source |
+| --- | --- | --- |
+| `exports.csv` | 100 India-to-Oman lines, all read in full against the Oman Customs Tariff 2026 | Oman tariff IND column, trade data FY 2025-26 |
+| `imports.csv` | 100 Oman-to-India lines | Annex 2A, Notification 20/2026-Customs |
+| `services.csv` | 75 sectors of Oman's services schedule (Annex 8B), read in full | CEPA Annex 8B |
+| `services_india.csv` | 80 sectors of India's services schedule (Annex 8A), read in full | CEPA Annex 8A |
+| `petroleum_levy.csv` | India export levy on petrol, diesel, ATF | Notifications 59/2026 and 60/2026 |
+| `guides.csv` | 89 official links behind 21 guide cards | Official sites |
+| `guide_reviews.csv` | Reviewed summaries for those 21 guides (8 reviewed, 13 partly), read 14 Dec 2026 | Pages named in the file |
+| `feature_registry.csv` | The 65 locked features: 40 live, 9 partial, 16 shells | n/a |
+
+Rules the code enforces: the AI never sets a number; every result shows source and date; E and X letters never show a CEPA benefit; user-entered values (India base duty, INR rate, freight, IGST, Oman VAT and excise) are labelled; rejected sources never feed the tool.
 
 ## Run it
 
 ```
 pip install -r requirements.txt
-pytest -q
+pytest -q          # 28 tests
 streamlit run app.py
 ```
 
-Optional AI: `export GEMINI_API_KEY=...` (key from Google AI Studio) or put it in `.streamlit/secrets.toml`. Without a key the app still works and answers from the stored record.
+Optional secrets (Streamlit Cloud: App settings, Secrets):
 
-## Deploy free (Streamlit Community Cloud)
+```
+GEMINI_API_KEY = "..."      # optional AI help; the app works without it
+ADMIN_PASSWORD = "..."      # you choose it; needed for the hidden Admin tab
+```
 
-1. Put this folder in a GitHub repository (do not commit `secrets.toml`).
-2. On share.streamlit.io choose the repository and `app.py`.
-3. Paste `GEMINI_API_KEY = "..."` in the app's Secrets box (optional).
-4. Share the `streamlit.app` link as the demo link.
-
-## What is live and what is a shell
-
-Of the 65 features, 35 run in full on verified data or user inputs, 9 run in part and 21 are screens that wait for verified content (services annexes, GI guides, several tax guides). The status of each is in `data/feature_registry.csv`. Do not fill the shells with invented content: load verified rows, then switch them on.
+Never commit keys. `.streamlit/secrets.toml` is in `.gitignore`.
 
 ## Known limits
 
-- Sample only: top 100 items each way. Ten export lines are partial.
+- Sample only: top 100 items each way (FY 2025-26).
 - India's base MFN duty, INR per USD, surcharge, IGST, Oman excise and VAT are user-entered.
-- Phasing steps for B and C lines are indicative (annual steps); confirm in the CEPA annex.
-- Value addition follows the certificate template; confirm the Rule 4 wording.
-- The petroleum export levy changes about every fortnight: re-read it before the demo and before submitting.
-- Arabic and Hindi strings need review by native speakers.
+- Phasing steps for B and C lines are indicative; confirm in the CEPA annex.
+- Petroleum export levy changes about every fortnight: re-read before relying on it.
+- Arabic and Hindi text needs review by native speakers.
+- 21 guide cards still show link lists; their reviewed text is in `guide_reviews.csv` and is not yet displayed.
+- Not yet built: item-specific CEPA Passport checklist; draft purchase order (P8) and LC application (P9); invoice OCR; PDF download; "data last verified" badge.
+
+See `CHANGELOG.md` for everything done so far.
