@@ -23,9 +23,62 @@ import core
 import extras
 import compliance
 import glossary_data
-import hubui
+import flowui
+import invoiceui
+try:
+    import hubui
+except Exception:  # a missing file must not stop the whole app
+    hubui = None
 import trans
 from i18n import t
+
+
+def _guard(fn):
+    """Cards never show a traceback: any error becomes a short note and the rest of the page keeps working."""
+    import functools, logging
+
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        try:
+            return fn(*a, **k)
+        except Exception as e:  # noqa: BLE001
+            if any(c.__name__ in ("ScriptControlException", "RerunException", "StopException") for c in type(e).__mro__):
+                raise
+            logging.getLogger("cepa").exception("section failed: %s", fn.__name__)
+            st.info("This section could not be loaded right now. The rest of the app is not affected. Please refresh the page; if it stays like this, use the report box in Sources and help.")
+    return wrapper
+
+
+import contextlib
+
+
+@contextlib.contextmanager
+def _safe_block():
+    """Wraps a whole tab block: an error becomes a short note and the other tabs keep working."""
+    import logging
+    try:
+        yield
+    except Exception as e:  # noqa: BLE001
+        if any(c.__name__ in ("ScriptControlException", "RerunException", "StopException") for c in type(e).__mro__):
+            raise
+        logging.getLogger("cepa").exception("tab block failed")
+        st.info("Part of this tab could not be loaded right now. The rest of the app is not affected. Please refresh the page.")
+
+
+def _fragment(fn):
+    """Runs a tab body as a Streamlit fragment: a tick, a slider or a text box reruns only that part, so the page responds at once."""
+    wrapped = _guard(fn)
+    frag = getattr(st, "fragment", None)
+    return frag(wrapped) if frag else wrapped
+
+
+def _hub(name: str, *a) -> None:
+    """Calls a card from hubui; if the file is missing or the card fails, shows a short note instead of an error."""
+    fn = getattr(hubui, name, None) if hubui is not None else None
+    if fn is None:
+        st.info("This card could not be loaded right now. The rest of the app is not affected. Please refresh the page.")
+        return
+    fn(*a)
 
 st.set_page_config(page_title="CEPA Finder · India-Oman", layout="wide", initial_sidebar_state="collapsed")
 
@@ -317,7 +370,10 @@ def add_to_basket(hs_label: str) -> None:
     cur_list = list(st.session_state.get(PICK_KEY) or [])
     if hs_label not in cur_list and len(cur_list) + len(st.session_state.get(SV_KEY) or []) < MAX_ITEMS:
         st.session_state["_pending"] = {PICK_KEY: cur_list + [hs_label]}
-        st.rerun()
+        try:
+            st.rerun(scope="app")
+        except TypeError:
+            st.rerun()
 
 
 step_on = [True, MODE != "none", MODE != "none", MODE != "none"]
@@ -339,7 +395,7 @@ elif MODE == "service":
                 f'<div><div class="k">CPC</div><div class="big">{html.escape(str(SROW["cpc"]))}</div></div><div class="sep"></div>'
                 f'<div><div class="k">Foreign ownership in {HOST}</div><div class="big">{html.escape(str(SROW["mode3_foreign_equity"]))}</div></div></div>', unsafe_allow_html=True)
 
-TAB_KEYS = ("tab_overview", "tab_goods", "tab_compare", "tab_elig", "tab_pass", "tab_tax", "tab_hub", "tab_help", "tab_admin")
+TAB_KEYS = ("tab_overview", "tab_goods", "tab_compare", "tab_elig", "tab_pass", "tab_tax", "tab_hub", "tab_lib", "tab_help", "tab_admin")
 import hmac
 
 
@@ -371,7 +427,13 @@ except TypeError:   # older Streamlit: the tab buttons then only name the tab to
 
 
 def goto_button(label: str, tab_key: str, key: str) -> None:
-    st.button(label, key=key, on_click=goto, args=(tab_key,))
+    """Opens another tab. It reruns the whole app (not only the part of the page the button sits in)."""
+    if st.button(label, key=key):
+        goto(tab_key)
+        try:
+            st.rerun(scope="app")
+        except TypeError:
+            st.rerun()
 
 
 _GB: dict = {}
@@ -379,8 +441,8 @@ _GB: dict = {}
 
 def tab_name(tab_key: str) -> str:
     return t(L, tab_key)
-T_OV, T_GOODS, T_COMP, T_ELIG, T_PASS, T_TAX, T_HUB, T_HELP = _tabs[:8]
-T_ADMIN = _tabs[8] if ADMIN_OK else None
+T_OV, T_GOODS, T_COMP, T_ELIG, T_PASS, T_TAX, T_HUB, T_LIB, T_HELP = _tabs[:9]
+T_ADMIN = _tabs[9] if ADMIN_OK else None
 
 
 # ----------------------------------------------------------------------------- shared components
@@ -449,24 +511,27 @@ def guide_card(ref: str, title: str) -> None:
     with st.container(border=True):
         st.markdown(f'<span class="guide" style="display:inline;border:none;padding:0;margin:0;background:none;box-shadow:none;animation:none"><span class="r">{ref}</span></span> <span class="badge" style="background:{badge_col}">{html.escape(gc["status"])}</span>'
                     f'<h4 style="margin:4px 0 6px 0">{html.escape(title)}</h4>', unsafe_allow_html=True)
+        def _gh(txt: str) -> None:
+            st.markdown(f'<div style="font-weight:700;color:#0B2A4A;font-size:.78rem;letter-spacing:.05em;text-transform:uppercase;margin:10px 0 3px 0">{html.escape(txt)}</div>', unsafe_allow_html=True)
         if gc["bullets"]:
-            st.markdown("".join(f'<p style="color:#334155;font-size:.92rem;margin:0 0 6px 0">&bull; {html.escape(b)}</p>' for b in gc["bullets"]), unsafe_allow_html=True)
+            _gh("What the official sources say")
+            st.markdown("".join(
+                (f'<div style="font-weight:700;color:#0E7C86;font-size:.9rem;margin:10px 0 1px 0">{html.escape(h)}</div>' if h else "")
+                + f'<p style="color:#334155;font-size:.92rem;margin:0 0 6px 0">{html.escape(b)}</p>'
+                for h, b in gc.get("points") or [("", x) for x in gc["bullets"]]), unsafe_allow_html=True)
         if gc["what"]:
+            _gh("What this guide covers")
             st.markdown(f'<p style="color:#334155;font-size:.92rem;margin:0 0 6px 0">{html.escape(gc["what"])}</p>', unsafe_allow_html=True)
         it = item_label_now()
         if it:
             hint = extras.item_hint(ref, it, VIEW.hs6 if MODE == "goods" else "", HOST)
             if hint:
-                st.markdown(f'<div class="note info"><b>For your selection ({html.escape(it)}, {html.escape(DIRECTION)}):</b> {html.escape(hint)}</div>', unsafe_allow_html=True)
-        meta = []
-        if gc["sources_read"]:
-            meta.append("Read: " + gc["sources_read"])
-        if gc["read_on"]:
-            meta.append("Read on " + gc["read_on"])
-        if gc["not_covered"]:
-            meta.append("Not covered: " + gc["not_covered"])
-        if meta:
-            st.caption(" | ".join(meta))
+                _gh("For your selection")
+                st.markdown(f'<div class="note info"><b>{html.escape(it)}, {html.escape(DIRECTION)}:</b> {html.escape(hint)}</div>', unsafe_allow_html=True)
+        for head, val in (("Sources read", gc["sources_read"]), ("Read on", gc["read_on"]), ("Beyond this guide: where to find it", gc["not_covered"])):
+            if val:
+                _gh(head)
+                st.caption(val)
         if gc["fallback"]:
             st.caption("No topic-specific link is stored for this guide, so the main official sources for this agreement are shown. This tool has not verified more on this topic.")
         st.markdown(f'<div class="src" style="margin:0 0 6px 0">{html.escape(t(L, "official_links"))}</div>', unsafe_allow_html=True)
@@ -507,6 +572,7 @@ def _m12(r) -> str:
     return "Mode 1: " + str(m1) + "; mode 2: " + str(m2)
 
 
+@_guard
 def render_service(grid: bool = True):
     who = "Indian service suppliers entering Oman" if DIRECTION == "India to Oman" else "Omani service suppliers entering India"
     st.markdown(f'<div class="note info">Services have no HS codes. They are classified by sector (CPC codes). Official bilateral services trade is not published as a top-100 list, '
@@ -555,8 +621,7 @@ def render_service(grid: bool = True):
         style_fig(fig, 240, "Scheduled foreign-ownership limits across the sectors read")
         fig.update_xaxes(title="Maximum foreign ownership (%)")
         st.plotly_chart(fig, width="stretch")
-    st.markdown("#### Guides")
-    guide_card("S5", "Can my firm or staff work there? Official sources")
+    st.caption("The official guides for this topic are in the CEPA Library tab.")
 
 
 
@@ -598,6 +663,7 @@ def _goods_table_cb() -> None:
             _pick_goods_cb(LABELS[r])
 
 
+@_guard
 def render_goods_browser() -> None:
     n = len(FRAME)
     st.markdown(f'<div class="note info">These are the top {n} goods lines by trade value for <b>{html.escape(DIRECTION)}</b>. Tick the box at the start of a row to add it to your basket (up to {MAX_ITEMS} items in all).</div>', unsafe_allow_html=True)
@@ -607,6 +673,7 @@ def render_goods_browser() -> None:
     st.dataframe(df, width="stretch", hide_index=True, height=420, key=f"bg_{DIRECTION}", on_select=_goods_table_cb, selection_mode="single-row")
 
 
+@_guard
 def render_service_grid() -> None:
     """Card grid of every sector in the host country's services schedule, each with a Select button."""
     if SERV.empty:
@@ -644,6 +711,7 @@ def render_service_grid() -> None:
         st.button("Show 12 more", key=f"svmore_{DIRECTION}", on_click=lambda: st.session_state.__setitem__(nkey, shown + 12))
 
 
+@_guard
 def render_browse() -> None:
     st.markdown("### Browse and select")
     which = st.radio("Browse", [f"Goods: top {len(FRAME)}", f"Services: all {len(SERV)} sectors"], horizontal=True, key=f"browse_mode_{DIRECTION}", label_visibility="collapsed")
@@ -703,107 +771,38 @@ def service_passport() -> None:
             goto_button(f"Open the {plc} tab", goto_for[plc], key=f"sp_goto_{tag}")
     st.download_button("Download action pack (Excel)", extras.build_action_pack_xlsx(rows, [], f"CEPA service action pack, {DIRECTION}"), file_name="CEPA_service_action_pack.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="sap_dl")
-    st.markdown("#### Guides")
-    guide_card("S5", "Can my firm or staff work there? Official sources")
+    st.caption("The official guides for this topic are in the CEPA Library tab.")
 
 
 INCOTERMS = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"]
 
 
+@_fragment
 def render_invoice() -> None:
-    """Draft commercial invoice built from the current pick. Amounts are computed here and cross-checked."""
-    import math
-    st.markdown("#### Invoice generator (draft commercial invoice)")
-    st.markdown('<div class="note info">Builds a draft commercial invoice from your pick. It is not an Indian GST tax invoice (the e-invoice reference number IRN comes from the government portal) '
-                'and not an Oman VAT invoice. Check the mandatory tax-invoice fields in the guides above.</div>', unsafe_allow_html=True)
+    """Invoice generator: GST export invoice, Oman VAT tax invoice, e-invoice drafts and return feeds (screen in invoiceui.py, rules in invoicing.py)."""
     is_service = MODE == "service"
     if MODE == "goods":
         desc, code, code_label, rule = VIEW.product, VIEW.hs6, "HS code", VIEW.origin_rule
-        seller_c, buyer_c = ("India", "Oman") if DIRECTION == "India to Oman" else ("Oman", "India")
+        items_ = [(core.rate_view(r).product, core.rate_view(r).hs6) for r in GOODS_ITEMS]
     elif is_service:
         desc, code, code_label, rule = str(SROW["sector"]), str(SROW["cpc"]), "CPC", ""
-        seller_c, buyer_c = "India", "Oman"
+        items_ = [(str(r["sector"]), str(r["cpc"])) for r in SERV_ITEMS]
     else:
         desc, code, code_label, rule = "", "", "HS code", ""
-        seller_c, buyer_c = ("India", "Oman") if DIRECTION == "India to Oman" else ("Oman", "India")
-        st.caption("Pick a product or a service above to fill the description and code automatically.")
-    tag = f"{MODE}_{code}_{DIRECTION}_{abs(hash(tuple(BASKET_LABELS))) % 100000}"
-    c1, c2, c3 = st.columns(3)
-    inv_no = c1.text_input("Invoice number", value=f"INV-{dt.date.today():%Y%m%d}-001", key=f"inv_no_{tag}")
-    inv_date = c2.date_input("Invoice date", value=dt.date.today(), key=f"inv_dt_{tag}")
-    ccy = c3.selectbox("Invoice currency", ["USD", "OMR", "INR"], index=["USD", "OMR", "INR"].index(cur), key=f"inv_ccy_{tag}")
-    a, b = st.columns(2)
-    seller = a.text_area(f"Seller (name, address, tax ID) - {seller_c}", height=100, key=f"inv_s_{tag}")
-    buyer = b.text_area(f"Buyer (name, address, tax ID) - {buyer_c}", height=100, key=f"inv_b_{tag}")
-    st.markdown("**Lines**")
-    if is_service:
-        items_ = [(str(r["sector"]), str(r["cpc"])) for r in SERV_ITEMS]
-    elif MODE == "goods":
-        items_ = [(core.rate_view(r).product, core.rate_view(r).hs6) for r in GOODS_ITEMS]
-    else:
         items_ = [(desc, code)]
-    base = pd.DataFrame([{"Description": d_, code_label: c_, "Quantity": 1.0, "Unit": "hours" if is_service else "kg", "Unit price": 0.0} for d_, c_ in items_])
-    lines = st.data_editor(base, num_rows="dynamic", hide_index=True, width="stretch", key=f"inv_lines_{tag}",
-                           column_config={"Quantity": st.column_config.NumberColumn(min_value=0.0, format="%.3f"), "Unit price": st.column_config.NumberColumn(min_value=0.0, format="%.2f")})
-    d1, d2, d3 = st.columns(3)
-    freight = d1.number_input(f"Freight ({ccy})", min_value=0.0, value=0.0, key=f"inv_fr_{tag}")
-    insur = d2.number_input(f"Insurance ({ccy})", min_value=0.0, value=0.0, key=f"inv_in_{tag}")
-    incoterm = d3.selectbox("Incoterms 2020", INCOTERMS, index=INCOTERMS.index("CIF") if not is_service else 0, key=f"inv_it_{tag}", disabled=is_service)
-    e1, e2 = st.columns(2)
-    place = e1.text_input("Named place (port or address)", key=f"inv_pl_{tag}", disabled=is_service)
-    terms = e2.text_input("Payment terms", value="", key=f"inv_pt_{tag}")
-    claim, proof_ref = False, ""
+        st.caption("Pick a product or a service above to fill the description and code automatically.")
+    origin_note = ""
     if MODE == "goods":
-        claim = st.checkbox("Claim CEPA preferential treatment on this shipment", value=True, key=f"inv_cl_{tag}")
-        if claim:
-            proof_ref = st.text_input("Proof of origin reference number and date", key=f"inv_pr_{tag}")
-    notes = st.text_input("Notes", key=f"inv_nt_{tag}")
-
-    clean = lines.dropna(how="all")
-    rows, subtotal_calc = [], []
-    for _, r in clean.iterrows():
-        q, p = float(r.get("Quantity") or 0), float(r.get("Unit price") or 0)
-        rows.append((str(r.get("Description") or ""), str(r.get(code_label) or ""), q, str(r.get("Unit") or ""), p, round(q * p, 2)))
-        subtotal_calc.append(q * p)
-    subtotal = round(sum(x[5] for x in rows), 2)
-    assert abs(subtotal - round(math.fsum(subtotal_calc), 2)) < 0.02 * max(len(rows), 1), "invoice subtotal check failed"
-    total = round(subtotal + freight + insur, 2)
-    k1, k2, k3 = st.columns(3)
-    k1.markdown(kpi("Subtotal", f"{ccy} {subtotal:,.2f}", f"{len(rows)} line(s)"), unsafe_allow_html=True)
-    k2.markdown(kpi("Freight and insurance", f"{ccy} {freight + insur:,.2f}", ""), unsafe_allow_html=True)
-    k3.markdown(kpi("Invoice total", f"{ccy} {total:,.2f}", "", "gold"), unsafe_allow_html=True)
-    if not rows or subtotal == 0:
-        st.caption("Enter a unit price to complete the invoice.")
-    e = html.escape
-    tr = "".join(f"<tr><td>{e(d)}</td><td>{e(c)}</td><td style='text-align:right'>{q:,.3f}</td><td>{e(u)}</td><td style='text-align:right'>{p:,.2f}</td><td style='text-align:right'>{lt:,.2f}</td></tr>" for d, c, q, u, p, lt in rows)
-    extra = ""
-    if freight:
-        extra += f"<tr><td colspan='5' style='text-align:right'>Freight</td><td style='text-align:right'>{freight:,.2f}</td></tr>"
-    if insur:
-        extra += f"<tr><td colspan='5' style='text-align:right'>Insurance</td><td style='text-align:right'>{insur:,.2f}</td></tr>"
-    origin_block = ""
-    if MODE == "goods" and claim:
         crit = "; ".join(f"HS {core.rate_view(r).hs6}: {core.rate_view(r).origin_rule}" for r in GOODS_ITEMS) or f"HS {code}: {rule}"
-        origin_block = (f"<p><b>Preferential treatment claimed under the India-Oman CEPA.</b> Origin criterion by line: {e(crit)} (Annexure-B, Notification 48/2026-Customs (N.T.)). "
-                        f"Proof of origin: {e(proof_ref) or '________'}</p>")
-    terms_line = f"<p>Terms: {e(incoterm)} {e(place)}. Payment: {e(terms)}</p>" if not is_service else (f"<p>Payment: {e(terms)}</p>" if terms else "")
-    inv_html = (f"<div style='font-family:Arial,sans-serif;color:#0F172A;max-width:820px;margin:auto;background:#fff;padding:28px;border:1px solid #CBD5E1'>"
-                f"<div style='display:flex;justify-content:space-between;border-bottom:3px solid #0E7C86;padding-bottom:8px'><h2 style='margin:0;color:#0B1F3A'>{'INVOICE' if is_service else 'COMMERCIAL INVOICE'}</h2>"
-                f"<div style='text-align:right'>No. {e(inv_no)}<br>Date {inv_date:%d %b %Y}<br>Currency {e(ccy)}</div></div>"
-                f"<div style='display:flex;gap:24px;margin-top:14px'><div style='flex:1'><b>Seller</b><br>{e(seller).replace(chr(10), '<br>')}</div><div style='flex:1'><b>Buyer</b><br>{e(buyer).replace(chr(10), '<br>')}</div></div>"
-                f"<table style='width:100%;border-collapse:collapse;margin-top:16px' border='1' cellpadding='6'><tr style='background:#E6F4F5'><th>Description</th><th>{e(code_label)}</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Amount</th></tr>"
-                f"{tr}{extra}<tr><td colspan='5' style='text-align:right'><b>Total {e(ccy)}</b></td><td style='text-align:right'><b>{total:,.2f}</b></td></tr></table>"
-                f"{terms_line}{origin_block}<p>{e(notes)}</p><p style='color:#64748B;font-size:12px'>Draft prepared with CEPA Finder for your own use. {core.DISCLAIMER}</p></div>")
-    st.html(inv_html)
-    csv_df = pd.DataFrame(rows, columns=["Description", code_label, "Quantity", "Unit", "Unit price", "Amount"])
-    dl1, dl2 = st.columns(2)
-    dl1.download_button("Download invoice (HTML, open and print or save as PDF)", f"<html><head><meta charset='utf-8'><title>{e(inv_no)}</title></head><body>{inv_html}</body></html>",
-                        file_name=f"{inv_no}.html", mime="text/html", key=f"inv_dl_{tag}", width="stretch")
-    dl2.download_button("Download lines (CSV)", csv_df.to_csv(index=False), file_name=f"{inv_no}_lines.csv", mime="text/csv", key=f"inv_csv_{tag}", width="stretch")
-    st.caption("India: GST e-invoice portal https://einvoice.gst.gov.in (sign-in with your own GSTIN). Oman: see the Tax Authority VAT guides linked in the guides above.")
+        origin_note = (f"<p><b>Preferential treatment under the India-Oman CEPA, if claimed.</b> Origin criterion by line: {html.escape(crit)} (Annexure-B, Notification 48/2026-Customs (N.T.)). "
+                       f"Proof of origin reference: ________</p>")
+    tag = f"{MODE}_{code}_{DIRECTION}_{abs(hash(tuple(BASKET_LABELS))) % 100000}"
+    invoiceui.render(mode=MODE, direction=DIRECTION, items=items_, code_label=code_label, origin_note=origin_note, currencies=["USD", "OMR", "INR"], cur_default=cur,
+                     incoterms=INCOTERMS, disclaimer=core.DISCLAIMER, tag=tag)
+
 
 # ----------------------------------------------------------------------------- overview tab
-with T_OV:
+with T_OV, _safe_block():
     fr = FRAME.copy()
     fr["view"] = [core.rate_view(r) for _, r in fr.iterrows()]
     fr["cat"] = [core.category_of(v) for v in fr["view"]]
@@ -836,7 +835,75 @@ with T_OV:
 
 
 # ----------------------------------------------------------------------------- goods tab
-with T_GOODS:
+@_fragment
+def _goods_interactive(view, row) -> None:
+    """Saving calculator, quick questions and report: a change here reruns only this part."""
+    st.markdown("### " + t(L, "saving_ship"))
+    cA, cB = st.columns([1, 1.25])
+    with cA:
+        value = st.slider(f"{t(L, 'value')} ({cur})", 1000, 5_000_000, 100_000, step=1000, key="g_val_sl")
+        value = st.number_input("Exact value", min_value=0.0, value=float(value), step=1000.0, key="g_val")
+        n_ship = st.slider(t(L, "shipments"), 1, 52, 12, key="g_n")
+        default_base = view.base_pct if view.base_pct is not None else 0.0
+        base_in = st.number_input(t(L, "base_user") if view.user_base_needed else t(L, "before") + " (%)", min_value=0.0, max_value=500.0,
+                                  value=float(default_base), step=0.5, key=f"g_base_{row['hs6']}_{DIRECTION}")
+        cepa_in = st.number_input(t(L, "under") + " (%)", min_value=0.0, max_value=500.0, value=float(view.cepa_pct_now) if view.cepa_pct_now is not None else 0.0,
+                                  step=0.5, disabled=view.cepa_pct_now is None, key=f"g_cepa_{row['hs6']}_{DIRECTION}")
+    with cB:
+        if view.benefit == "blocked":
+            st.markdown('<div class="note bad">Oman prohibits import of this product, so no saving is shown.</div>', unsafe_allow_html=True)
+        elif view.cepa_pct_now is None:
+            st.markdown(f'<div class="note">{t(L, "not_verified")}: no numeric CEPA rate for this line.</div>', unsafe_allow_html=True)
+        else:
+            usd = user_amount_to_usd(value)
+            if usd is None:
+                st.warning("Enter the INR per USD rate in Settings.")
+            else:
+                s_ship = core.saving(usd, base_in, cepa_in)
+                assert abs(s_ship - core.saving_check(usd, base_in, cepa_in)) < 0.01
+                m1, m2 = st.columns(2)
+                m1.markdown(kpi(t(L, "saving_ship"), money(s_ship), f"{base_in:g}% to {cepa_in:g}%", "gold"), unsafe_allow_html=True)
+                m2.markdown(kpi(t(L, "saving_year"), money(s_ship * n_ship), f"{n_ship} shipments", "gold"), unsafe_allow_html=True)
+                fig = go.Figure(go.Bar(x=["Before CEPA", "Under CEPA"], y=[base_in, cepa_in], marker_color=[C["slate"], C["teal"]],
+                                       text=[f"{base_in:g}%", f"{cepa_in:g}%"], textposition="outside"))
+                style_fig(fig, 240, "Duty rate, before and under CEPA")
+                fig.update_yaxes(title="%", rangemode="tozero")
+                st.plotly_chart(fig, width="stretch")
+    if view.cepa_pct_now is not None and view.schedule and len(view.schedule) > 1 and view.base_pct is not None:
+        usd = user_amount_to_usd(value)
+        if usd is not None:
+            tl = core.savings_timeline(usd * n_ship, base_in, view.schedule)
+            fig = go.Figure(go.Bar(x=[a for a, _, _ in tl], y=[core.from_usd(s, cur, omr_per_usd, inr_per_usd) or 0 for _, _, s in tl], marker_color=C["teal"],
+                                   text=[f"{p:g}%" for _, p, _ in tl], textposition="outside", hovertemplate="%{x}<br>Saving: %{y:,.0f}<extra></extra>"))
+            style_fig(fig, 340, "Saving by year as the duty phases down (indicative steps)")
+            fig.update_yaxes(title=cur)
+            st.plotly_chart(fig, width="stretch")
+            st.caption("Phasing steps are indicative annual steps; confirm the exact schedule in the CEPA annex.")
+
+    st.markdown("### " + t(L, "ask"))
+    rec = dict(direction=view.direction, hs6=view.hs6, product=view.product, before=view.base_label, under=view.cepa_label, origin_rule=view.origin_rule,
+               source=view.source, as_of=view.as_of, flags=view.flags, benefit=view.benefit, base_pct=view.base_pct, cepa_pct_now=view.cepa_pct_now,
+               schedule=[[a, b] for a, b in (view.schedule or [])])
+    try:
+        quick = st.pills("Quick questions", ["How soon does the duty reach zero?", "Do I need an origin certificate?", "What should I check first?"], key="g_pills", label_visibility="collapsed")
+    except Exception:
+        quick = None
+    qq = st.text_input(t(L, "ask"), placeholder=t(L, "ask_ph"), key="g_q", label_visibility="collapsed")
+    q = qq or quick
+    if q:
+        ans, used = ai.grounded_answer(q, rec, L, key if use_ai else None)
+        st.markdown(f'<div class="card">{html.escape(ans).replace(chr(10), "<br>")}</div>', unsafe_allow_html=True)
+        st.caption("AI-generated from the stored record and checked in code." if used else "Built from this product's stored record and the sources named in it. No estimate is added." if ai.detect_intent(q) else t(L, "ai_off"))
+    report_form("goods")
+    rep = f"""<html><head><meta charset="utf-8"><title>CEPA Finder report</title></head><body style="font-family:Arial;max-width:760px;margin:30px auto">
+        <h2>CEPA Finder: one-page report</h2><p><b>{html.escape(view.product)}</b> (HS {view.hs6}), {html.escape(view.direction)}</p>
+        <table border="1" cellpadding="6" cellspacing="0"><tr><td>Duty before CEPA</td><td>{html.escape(view.base_label)}</td></tr>
+        <tr><td>Duty under CEPA</td><td>{html.escape(view.cepa_label)}</td></tr><tr><td>Origin rule</td><td>{html.escape(view.origin_rule)} ({html.escape(view.origin_row)})</td></tr></table>
+        <p>{'<br>'.join(html.escape(str(f)) for f in view.flags)}</p><p>Source: {html.escape(view.source)}. Updated as of {view.as_of}.</p><p><i>{core.DISCLAIMER}</i></p></body></html>"""
+    st.download_button(t(L, "download") + " (report, HTML)", rep, file_name=f"cepa_finder_{view.hs6}.html", mime="text/html")
+
+
+with T_GOODS, _safe_block():
     if MODE == "service":
         render_service()
     else:
@@ -859,141 +926,11 @@ with T_GOODS:
             link_row(LINKS["I2O" if DIRECTION == "India to Oman" else "O2I"], "goods")
             st.markdown(f'<div class="src">{t(L, "source")}: {html.escape(view.source)} · {t(L, "as_of")} {view.as_of} · {t(L, "disclaimer")}</div>', unsafe_allow_html=True)
 
-            st.markdown("### " + t(L, "saving_ship"))
-            cA, cB = st.columns([1, 1.25])
-            with cA:
-                value = st.slider(f"{t(L, 'value')} ({cur})", 1000, 5_000_000, 100_000, step=1000, key="g_val_sl")
-                value = st.number_input("Exact value", min_value=0.0, value=float(value), step=1000.0, key="g_val")
-                n_ship = st.slider(t(L, "shipments"), 1, 52, 12, key="g_n")
-                default_base = view.base_pct if view.base_pct is not None else 0.0
-                base_in = st.number_input(t(L, "base_user") if view.user_base_needed else t(L, "before") + " (%)", min_value=0.0, max_value=500.0,
-                                          value=float(default_base), step=0.5, key=f"g_base_{row['hs6']}_{DIRECTION}")
-                cepa_in = st.number_input(t(L, "under") + " (%)", min_value=0.0, max_value=500.0, value=float(view.cepa_pct_now) if view.cepa_pct_now is not None else 0.0,
-                                          step=0.5, disabled=view.cepa_pct_now is None, key=f"g_cepa_{row['hs6']}_{DIRECTION}")
-            with cB:
-                if view.benefit == "blocked":
-                    st.markdown('<div class="note bad">Oman prohibits import of this product, so no saving is shown.</div>', unsafe_allow_html=True)
-                elif view.cepa_pct_now is None:
-                    st.markdown(f'<div class="note">{t(L, "not_verified")}: no numeric CEPA rate for this line.</div>', unsafe_allow_html=True)
-                else:
-                    usd = user_amount_to_usd(value)
-                    if usd is None:
-                        st.warning("Enter the INR per USD rate in Settings.")
-                    else:
-                        s_ship = core.saving(usd, base_in, cepa_in)
-                        assert abs(s_ship - core.saving_check(usd, base_in, cepa_in)) < 0.01
-                        m1, m2 = st.columns(2)
-                        m1.markdown(kpi(t(L, "saving_ship"), money(s_ship), f"{base_in:g}% to {cepa_in:g}%", "gold"), unsafe_allow_html=True)
-                        m2.markdown(kpi(t(L, "saving_year"), money(s_ship * n_ship), f"{n_ship} shipments", "gold"), unsafe_allow_html=True)
-                        fig = go.Figure(go.Bar(x=["Before CEPA", "Under CEPA"], y=[base_in, cepa_in], marker_color=[C["slate"], C["teal"]],
-                                               text=[f"{base_in:g}%", f"{cepa_in:g}%"], textposition="outside"))
-                        style_fig(fig, 240, "Duty rate, before and under CEPA")
-                        fig.update_yaxes(title="%", rangemode="tozero")
-                        st.plotly_chart(fig, width="stretch")
-            if view.cepa_pct_now is not None and view.schedule and len(view.schedule) > 1 and view.base_pct is not None:
-                usd = user_amount_to_usd(value)
-                if usd is not None:
-                    tl = core.savings_timeline(usd * n_ship, base_in, view.schedule)
-                    fig = go.Figure(go.Bar(x=[a for a, _, _ in tl], y=[core.from_usd(s, cur, omr_per_usd, inr_per_usd) or 0 for _, _, s in tl], marker_color=C["teal"],
-                                           text=[f"{p:g}%" for _, p, _ in tl], textposition="outside", hovertemplate="%{x}<br>Saving: %{y:,.0f}<extra></extra>"))
-                    style_fig(fig, 340, "Saving by year as the duty phases down (indicative steps)")
-                    fig.update_yaxes(title=cur)
-                    st.plotly_chart(fig, width="stretch")
-                    st.caption("Phasing steps are indicative annual steps; confirm the exact schedule in the CEPA annex.")
-
-            st.markdown("### " + t(L, "ask"))
-            rec = dict(direction=view.direction, hs6=view.hs6, product=view.product, before=view.base_label, under=view.cepa_label, origin_rule=view.origin_rule,
-                       source=view.source, as_of=view.as_of, flags=view.flags)
-            try:
-                quick = st.pills("Quick questions", ["How soon does the duty reach zero?", "Do I need an origin certificate?", "What should I check first?"], key="g_pills", label_visibility="collapsed")
-            except Exception:
-                quick = None
-            qq = st.text_input(t(L, "ask"), placeholder=t(L, "ask_ph"), key="g_q", label_visibility="collapsed")
-            q = qq or quick
-            if q:
-                ans, used = ai.grounded_answer(q, rec, L, key if use_ai else None)
-                st.markdown(f'<div class="card">{html.escape(ans).replace(chr(10), "<br>")}</div>', unsafe_allow_html=True)
-                st.caption("AI-generated from the stored record and checked in code." if used else t(L, "ai_off"))
-            report_form("goods")
-            rep = f"""<html><head><meta charset="utf-8"><title>CEPA Finder report</title></head><body style="font-family:Arial;max-width:760px;margin:30px auto">
-    <h2>CEPA Finder: one-page report</h2><p><b>{html.escape(view.product)}</b> (HS {view.hs6}), {html.escape(view.direction)}</p>
-    <table border="1" cellpadding="6" cellspacing="0"><tr><td>Duty before CEPA</td><td>{html.escape(view.base_label)}</td></tr>
-    <tr><td>Duty under CEPA</td><td>{html.escape(view.cepa_label)}</td></tr><tr><td>Origin rule</td><td>{html.escape(view.origin_rule)} ({html.escape(view.origin_row)})</td></tr></table>
-    <p>{'<br>'.join(html.escape(str(f)) for f in view.flags)}</p><p>Source: {html.escape(view.source)}. Updated as of {view.as_of}.</p><p><i>{core.DISCLAIMER}</i></p></body></html>"""
-            st.download_button(t(L, "download") + " (report, HTML)", rep, file_name=f"cepa_finder_{view.hs6}.html", mime="text/html")
+            _goods_interactive(view, row)
 
         st.divider()
-        st.markdown("#### More goods tools")
-        with st.expander("G7  Invoice scan for savings"):
-            st.caption("Use anonymised or public sample data only. Nothing is stored. Each match needs your confirmation.")
-            txt = st.text_area("One line per item: description, value in your currency", value="rice, 20000\npolyethylene granules, 50000", key="inv_txt", height=100)
-            rows = []
-            for l in [x.strip() for x in txt.splitlines() if x.strip()]:
-                parts = [p.strip() for p in l.rsplit(",", 1)]
-                if len(parts) != 2:
-                    continue
-                try:
-                    v = float(parts[1].replace(",", ""))
-                except ValueError:
-                    continue
-                h = core.search_items(FRAME, parts[0], 1)
-                rows.append(dict(line=parts[0], value=v, match=core.OUTSIDE_SAMPLE if h.empty else h.iloc[0]["product"], hs6="" if h.empty else h.iloc[0]["hs6"], confirm=False))
-            if rows:
-                edited = st.data_editor(pd.DataFrame(rows), disabled=["line", "value", "match", "hs6"], hide_index=True, width="stretch", key="inv_ed")
-                tot, n_ok = 0.0, 0
-                for r in edited.itertuples():
-                    if r.confirm and r.hs6:
-                        rv = core.rate_view(FRAME[FRAME["hs6"] == r.hs6].iloc[0])
-                        usd = user_amount_to_usd(r.value)
-                        if usd is not None and rv.base_pct is not None and rv.cepa_pct_now is not None:
-                            tot += core.saving(usd, rv.base_pct, rv.cepa_pct_now)
-                            n_ok += 1
-                st.markdown(kpi("Saving on confirmed lines", money(tot), f"{n_ok} lines", "gold"), unsafe_allow_html=True)
-        with st.expander("G8  Missed savings finder (CSV: hs6, value_usd, claimed_cepa)"):
-            up = st.file_uploader("Past shipments (CSV)", type=["csv"], key="missed_up")
-            if up is not None:
-                try:
-                    dfm = pd.read_csv(up, dtype={"hs6": str})
-                    assert {"hs6", "value_usd", "claimed_cepa"} <= set(dfm.columns)
-                    out, missed = [], 0.0
-                    for r in dfm.itertuples():
-                        m = FRAME[FRAME["hs6"] == r.hs6]
-                        if m.empty:
-                            out.append((r.hs6, core.OUTSIDE_SAMPLE, 0.0)); continue
-                        rv = core.rate_view(m.iloc[0])
-                        s = core.saving(float(r.value_usd), rv.base_pct, rv.cepa_pct_now) if (rv.base_pct is not None and rv.cepa_pct_now is not None and rv.benefit in ("full", "phased")) else 0.0
-                        if str(r.claimed_cepa).lower() in ("no", "n", "false", "0"):
-                            missed += s
-                        out.append((r.hs6, rv.cepa_label, s))
-                    st.dataframe(pd.DataFrame(out, columns=["hs6", "CEPA treatment", "possible saving (USD)"]), width="stretch")
-                    st.markdown(kpi("Possible unclaimed saving (USD)", f"{missed:,.2f}", "", "gold"), unsafe_allow_html=True)
-                except Exception:
-                    st.error("Check the file: it needs the columns hs6, value_usd and claimed_cepa.")
-        with st.expander("G6 and G9  Alerts: prohibited, excluded, quota and partial lines"):
-            flagged = []
-            for _, r in FRAME.iterrows():
-                v = core.rate_view(r)
-                if v.benefit in ("blocked", "none", "check") or v.flags:
-                    flagged.append(dict(hs6=v.hs6, product=v.product, treatment=v.cepa_label, notes="; ".join(map(str, v.flags))))
-            st.dataframe(pd.DataFrame(flagged), width="stretch", hide_index=True)
-        with st.expander("G12  Opportunity finder"):
-            rows = []
-            for _, r in FRAME.iterrows():
-                v = core.rate_view(r)
-                if v.base_pct and v.cepa_pct_now is not None and v.benefit in ("full", "phased"):
-                    rows.append(dict(hs6=v.hs6, product=v.product, trade_usd_mn=float(r["fy2526_usd_mn"]), duty_cut_points=round(v.base_pct - v.cepa_pct_now, 2),
-                                     indicative_saving_usd_mn=round(float(r["fy2526_usd_mn"]) * (v.base_pct - v.cepa_pct_now) / 100, 3)))
-            opp = pd.DataFrame(rows).sort_values("indicative_saving_usd_mn", ascending=False).head(15) if rows else pd.DataFrame()
-            st.caption("Ranked by FY 2025-26 trade value times the duty cut. Indicative only.")
-            st.dataframe(opp, width="stretch", hide_index=True)
-        st.divider()
-        hubui.render_g11(DIRECTION)
-        st.divider()
-        st.markdown("#### Guides")
-        gcols = st.columns(2)
-        for i, (ref, title) in enumerate((("G6", "Quota alerts"), ("G9", "Restricted goods and trade remedies"), ("G10", "Licences, standards, labelling, halal and health permits"), ("G11", "Pharmaceutical approval guide"))):
-            with gcols[i % 2]:
-                guide_card(ref, title)
+        st.info("More goods tools, the pharmaceutical approval steps and all guides are now in the CEPA Library tab.")
+        goto_button("Open the CEPA Library tab", "tab_lib", key="goods_to_lib")
 
 
     # ----------------------------------------------------------------------------- services tab
@@ -1015,6 +952,7 @@ def _saving_for(view: core.RateView, usd_value: float | None):
     return core.saving(usd_value, view.base_pct, view.cepa_pct_now), ""
 
 
+@_guard
 def render_compare() -> None:
     n_total = len(BASKET)
     st.markdown(f'<div class="note info">Comparing {n_total} items from your basket. Click "Open in detail" to make one the item every other tab follows.</div>', unsafe_allow_html=True)
@@ -1077,7 +1015,7 @@ def render_compare() -> None:
     st.caption("All figures come from the same verified tables as the Product tab. " + core.DISCLAIMER)
 
 
-with T_COMP:
+with T_COMP, _safe_block():
     if len(BASKET) < 2:
         st.markdown('<div class="note info">Compare up to 5 products or services side by side. Pick two or more in the boxes at the top, in any mix of goods and services. '
                     'Every other tab then follows the item you choose under "Working on".</div>', unsafe_allow_html=True)
@@ -1088,7 +1026,9 @@ with T_COMP:
 
 
 # ----------------------------------------------------------------------------- eligibility tab
-with T_ELIG:
+@_fragment
+def _frag_t_elig() -> None:
+    global a, b, c1, c2, c3, c4, cl, dc, dm, down, ev, fig, fob, g, kind, msg, ov_rows, r, req, res, tri, tri_map, up, vnm, vom, wo
     if len(BASKET) > 1:
         ov_rows = [dict(Item=core.rate_view(r).product, Code=core.rate_view(r).hs6, Rule=core.rate_view(r).origin_rule, Source=core.rate_view(r).origin_row) for r in GOODS_ITEMS]
         ov_rows += [dict(Item=r["sector"], Code=str(r["cpc"]), Rule="Ownership " + str(r["mode3_foreign_equity"]), Source=ANNEX) for r in SERV_ITEMS]
@@ -1145,8 +1085,14 @@ with T_ELIG:
         st.link_button("Open in email app", "mailto:?" + urllib.parse.urlencode({"subject": f"Origin confirmation for HS {ev.hs6}", "body": msg}, quote_via=urllib.parse.quote))
 
 
+with T_ELIG, _safe_block():
+    _frag_t_elig()
+
+
 # ----------------------------------------------------------------------------- passport tab
-with T_PASS:
+@_fragment
+def _frag_t_pass_1() -> None:
+    global a, a_, a_i, acts, ap_issue, ap_ver, b, cls_, col, cols, consignee, criterion, cumul, d1, d2, days, done_all, done_by, draft, dstr, expiry, exporter, goto_for, invoice, issue, key_dates, meaning, n_it, nxt_, ok, ok_, open_steps, pack_rows, place0, place_, plc, producer, r, r_, sk, src_, stage, stage0, status_, steps_by_stage, stg, stp, text0, text_, title_, tot_all, tot_by, txt, v_, wi, work_items, x
     if MODE == "service":
         service_passport()
     else:
@@ -1243,18 +1189,21 @@ with T_PASS:
             st.dataframe(draft, width="stretch", hide_index=True)
             st.download_button("Download draft (CSV)", draft.to_csv(index=False), file_name="certificate_draft.csv", mime="text/csv")
             st.caption("Draft for your own preparation. Nothing is stored. The issuing authority's form is the one that counts.")
-        st.markdown("#### Guides")
-        guide_card("P2", "Where to apply for the proof of origin, and its validity")
+        st.caption("The official guides for this topic are in the CEPA Library tab.")
+
+
+with T_PASS, _safe_block():
+    _frag_t_pass_1()
 
 
 # ----------------------------------------------------------------------------- tax tab
-with T_TAX:
+@_fragment
+def _frag_t_tax_1() -> None:
+    global a_, aidc, aidc_in, b_, bcd, bcd_in, c1, c2, c3, cif, cif_usd, col, color, d1, d2, d3, d4, duty_default, duty_in, exc_in, extra, extra_usd, fig, igst_in, k, k1, k2, k3, labels, lc_rows, lev, name, p, parts, r, recov, res, rr, sws_in, trow, tv, v, vat_in, wf
     if MODE == "service":
-        st.markdown('<div class="note info">Services do not attract customs duty. The tax questions are GST or VAT, withholding tax and invoicing. Use the official sources below, then the invoice generator.</div>', unsafe_allow_html=True)
-        gcols = st.columns(2)
-        for i, (ref, title) in enumerate((("T4", "GST and VAT on services"), ("T5", "Oman withholding tax"), ("T6", "E-invoicing applicability and invoice fields"), ("T8", "Export benefits"))):
-            with gcols[i % 2]:
-                guide_card(ref, title)
+        st.markdown('<div class="note info">Services do not attract customs duty. The tax questions are GST or VAT, withholding tax and invoicing. Use the guides in the CEPA Library tab, then the invoice generator.</div>', unsafe_allow_html=True)
+        st.caption("The official guides for GST, VAT, withholding tax and e-invoicing are in the CEPA Library tab.")
+        goto_button("Open the CEPA Library tab", "tab_lib", key="tax_to_lib")
     else:
         if need_item():
             tv, trow = VIEW, SEL
@@ -1331,17 +1280,40 @@ with T_TAX:
         style_fig(fig, 300, "India's export levy on fuels, rupees per litre, by effective date")
         st.plotly_chart(fig, width="stretch")
         st.dataframe(lev, width="stretch", hide_index=True)
-        st.markdown("#### Guides")
-        gcols = st.columns(2)
-        for i, (ref, title) in enumerate((("T4", "GST and VAT on services"), ("T5", "Oman withholding tax"), ("T6", "E-invoicing applicability and invoice fields"), ("T8", "Export benefits"))):
-            with gcols[i % 2]:
-                guide_card(ref, title)
+        st.caption("The official guides for this topic are in the CEPA Library tab.")
+
+
+with T_TAX, _safe_block():
+    _frag_t_tax_1()
+
+
+@_fragment
+def _tone_of(q: str) -> str:
+    ql = q.lower()
+    if any(k in ql for k in ("not received", "export duty", "time limit")):
+        return "warn"
+    if any(k in ql for k in ("tax treatment", "zero rate", "export without", "place of supply")):
+        return "ok"
+    return ""
+
+
+def _pos_lanes(rows: list) -> str:
+    """Group the place-of-supply rows into an India lane and an Oman lane, one numbered box per rule."""
+    lanes = []
+    for side, head in (("India", "india"), ("Oman", "oman")):
+        part = [r for r in rows if r["party"].startswith(side)]
+        if not part:
+            continue
+        steps = [dict(title=r["question"], body=r["answer"], src=(r["source"], r["url"]), tone=_tone_of(r["question"])) for r in part]
+        who = part[0]["party"]
+        lanes.append(flowui.lane_html(who, "rules read on official pages", steps, head=head, wide=True))
+    return "".join(lanes)
 
 
 def render_gst_einvoice() -> None:
-    """T4 place of supply and zero-rating, T6 e-invoicing start dates. Added 15 Dec 2026; sources read that day."""
+    """T4 place of supply and zero-rating, T6 e-invoicing start dates. Box and flow layout; sources read 15 Dec 2026."""
     st.markdown("#### T4  GST and VAT: place of supply and zero-rating")
-    st.markdown('<div class="note info">Pick the kind of supply. The tool shows the rule for each side and its official source. It does not compute tax and does not assume a rate; enter the IGST or VAT rate yourself where it is asked. '
+    st.markdown('<div class="note info">Pick the kind of supply. Each side of the deal gets its own lane of numbered boxes, read left to right, with the official source in each box. It does not compute tax and does not assume a rate; enter the IGST or VAT rate yourself where it is asked. '
                 f'Sources read on {compliance.AS_OF}.</div>', unsafe_allow_html=True)
     a, b = st.columns(2)
     sup = a.radio("What are you supplying?", ["Goods", "Services"], index=1 if MODE == "service" else 0, horizontal=True, key="pos_sup")
@@ -1349,19 +1321,19 @@ def render_gst_einvoice() -> None:
     if sup == "Services":
         kind = b.selectbox("Kind of service", list(compliance.SERVICE_KINDS), key="pos_kind")
     rows = compliance.place_of_supply(DIRECTION, sup, kind)
-    for r in rows:
-        st.markdown(f"**{html.escape(r['party'])}: {html.escape(r['question'])}**")
-        st.write(r["answer"])
-        st.caption(f"Source: [{r['source']}]({r['url']})")
     if sup == "Services" and DIRECTION == "India to Oman":
-        with st.expander("Export of services: the five conditions (IGST Act section 2(6))"):
-            for c in compliance.EXPORT_SERVICE_CONDITIONS:
-                st.write("- " + c)
+        flowui.decision("Export of services: all five conditions must be met", "IGST Act section 2(6)", compliance.EXPORT_SERVICE_CONDITIONS,
+                        "The supply is an export of services and is zero-rated under section 16 (export under LUT without IGST, or on payment of IGST and refund).",
+                        "The supply is not an export of services and is taxable. Check the route with your chartered accountant.",
+                        src=compliance.SRC["igst2"] if "igst2" in compliance.SRC else None)
+    flowui.raw(_pos_lanes(rows))
     st.caption("Demonstration only, not tax advice. Check the full section text and your own facts, and use a chartered accountant for a decision.")
 
     st.markdown("#### T6  E-invoicing: when do I have to start?")
-    st.markdown('<div class="note info">India: reporting to the Invoice Registration Portal applies above Rs 5 crore aggregate turnover (T6 guide above). '
+    st.markdown('<div class="note info">India: reporting to the Invoice Registration Portal applies above Rs 5 crore aggregate turnover (T6 guide in the CEPA Library tab). '
                 'Oman: Tax Authority Decision 189/2026 makes e-invoicing compulsory for VAT-registered businesses from 1 April 2027 or 1 October 2027.</div>', unsafe_allow_html=True)
+    flowui.tiles([("Oman wave 1", "1 April 2027", "Decision 189/2026, Article 3"), ("Oman wave 2", "1 October 2027", "Decision 189/2026, Article 3"),
+                  ("India threshold", "Above Rs 5 crore", "Notification 10/2023-Central Tax")])
     e1, e2 = st.columns(2)
     with e1:
         st.markdown("**Oman (Fawtara)**")
@@ -1369,31 +1341,33 @@ def render_gst_einvoice() -> None:
         s1 = st.number_input("Annual supplies, April 2026 to March 2027 (OMR)", min_value=0.0, value=0.0, step=100000.0, key="einv_s1")
         s2 = st.number_input("Expected annual supplies, April 2027 to March 2028 (OMR)", min_value=0.0, value=0.0, step=100000.0, key="einv_s2")
         res = compliance.oman_einvoice(reg, s1, s2)
-        st.markdown(f'<div class="note {"good" if res["applies"] else ""}">{html.escape(res["text"])}</div>', unsafe_allow_html=True)
-        for n in compliance.OMAN_EINV_NOTES:
-            st.write("- " + n)
-        for lab, url in res["sources"]:
-            st.caption(f"Source: [{lab}]({url})")
     with e2:
         st.markdown("**India (IRP)**")
         tov = st.number_input("Aggregate annual turnover (Rs crore)", min_value=0.0, value=0.0, step=1.0, key="einv_in")
         ir = compliance.india_einvoice(tov)
-        st.markdown(f'<div class="note {"good" if ir["applies"] else ""}">{html.escape(ir["text"])}</div>', unsafe_allow_html=True)
-        st.caption("Source: GST Council and PIB, linked in the T6 guide above (Notification 10/2023-Central Tax).")
+    om_steps = [dict(title="Your result", body=res["text"], tone="ok" if res["applies"] else "warn")]
+    om_steps += [dict(title=f"Note {i}", body=n, tone="navy") for i, n in enumerate(compliance.OMAN_EINV_NOTES, 1)]
+    if res["sources"]:
+        om_steps[0]["src"] = tuple(res["sources"][0])
+    in_steps = [dict(title="Your result", body=ir["text"], tone="ok" if ir["applies"] else "warn", src=("GST Council and PIB (Notification 10/2023-Central Tax)", ""))]
+    flowui.raw(flowui.lane_html("Oman: Fawtara e-invoicing", "Tax Authority Decision 189/2026", om_steps, head="oman", wide=True)
+               + flowui.lane_html("India: Invoice Registration Portal", "reporting above Rs 5 crore", in_steps, head="india", wide=True))
+    for lab, url in res["sources"][1:]:
+        st.caption(f"Source: [{lab}]({url})")
     st.caption("Decision 189/2026 was issued on 3 Aug 2026 and published on 9 Aug 2026. Its Article 3 sets 1 April 2027 and 1 October 2027, and the current Tax Authority FAQ gives the same dates. The older introduction page with four undated phases is superseded. For a special case, ask fawtara@taxoman.gov.om.")
 
-
-with T_TAX:
+with T_TAX, _safe_block():
     st.divider()
     render_gst_einvoice()
     st.divider()
     render_invoice()
     st.divider()
-    hubui.render_t8(DIRECTION)
+    _hub("render_t8", DIRECTION)
 
 
 
 # ----------------------------------------------------------------------------- B12: five-country start-up comparison
+@_guard
 def render_startup_compare() -> None:
     home = "India" if DIRECTION == "India to Oman" else "Oman"
     st.markdown("#### Where should I start? Oman, UAE, Saudi Arabia, India or China")
@@ -1462,7 +1436,9 @@ def render_startup_compare() -> None:
     st.caption(core.DISCLAIMER + " Figures are public data read on " + extras.READ_ON + " plus your inputs.")
 
 # ----------------------------------------------------------------------------- business hub
-with T_HUB:
+@_fragment
+def _frag_t_hub() -> None:
+    global a, b, b_labels, b_pick, bar, c, c1_, c2_, d1, d2, demand, dm, dp, duty_pts, ev_, exp_cost, f1, f2, fig, figb, fixed, g, gain, gauge, goal, lab_, lim_sv, lm, local_cost, margin, mg, n_, nt, op, op_, origin_pts, ov, own_pts, p_exp, p_loc, price, r, s, sc_names, sc_vals, score, setup, steps, stp, units, url_, v_
     with st.expander("B1  Export or set-up comparison", expanded=True):
         a, b, c = st.columns(3)
         price = a.number_input("Selling price per unit", min_value=0.0, value=100.0, key="b_p")
@@ -1563,26 +1539,20 @@ with T_HUB:
         st.divider()
         render_startup_compare()
     st.divider()
-    hubui.render_b2(DIRECTION)
+    _hub("render_b2", DIRECTION)
     st.divider()
-    hubui.render_b8(DIRECTION)
+    _hub("render_b8", DIRECTION)
     st.divider()
-    hubui.render_gi(DIRECTION)
-    st.markdown("#### Guides")
-    hub = (("B2", "Starting a business in Oman or India"), ("B3", "Tax and double taxation treaty guide"), ("B4", "RBI overseas investment checklist"), ("B6", "Change alerts"),
-           ("B8", "Transfer pricing and customs valuation alerts"), ("B11", "Advance ruling guidance"), ("B13", "GI product directory"), ("B14", "Startup support: Startup India and Oman Riyada"),
-           ("B15", "GI tag checker"), ("B16", "GI export guide"), ("B17", "GI registration guide"))
-    gcols = st.columns(2)
-    for i, (ref, title) in enumerate(hub):
-        with gcols[i % 2]:
-            guide_card(ref, title)
-    with st.expander("CBIC Circular 43/2026-Customs: what it means for CEPA claims (read 15 Dec 2026)"):
-        for pt in compliance.CIRCULAR_43:
-            st.write("- " + pt)
-        st.caption(compliance.CIRCULAR_43_NOTE + " Official PDF: [CBIC](" + compliance.SRC["circ43pdf"][1] + "). Public notice: [Mundra Customs](" + compliance.SRC["circ43mundra"][1] + ").")
+    st.info("The geographical indication tools (directory, tag checker, export and registration guides), the pharmaceutical approval steps and every guide are in the CEPA Library tab.")
+    goto_button("Open the CEPA Library tab", "tab_lib", key="hub_to_lib")
+
+
+with T_HUB, _safe_block():
+    _frag_t_hub()
 
 
 # ----------------------------------------------------------------------------- P8 draft purchase order, P9 letter of credit application
+@_fragment
 def render_po_lc() -> None:
     st.markdown("#### P8  Draft purchase order (English only)")
     st.markdown('<div class="note info">Fill in the boxes; the tool builds a draft purchase order with the CEPA origin clause for your direction. '
@@ -1680,13 +1650,146 @@ def render_po_lc() -> None:
     st.caption("Source: ICC UCP 600, articles 6, 14, 18 and 28 (ICC digital library). " + compliance.DEMO)
 
 
-with T_PASS:
+with T_PASS, _safe_block():
     st.divider()
     render_po_lc()
 
 
+@_guard
+def render_goods_tools() -> None:
+    """G7, G8, G6/G9 and G12 (moved from the Product tab; the code is unchanged)."""
+    st.markdown("#### More goods tools")
+    with st.expander("G7  Invoice scan for savings"):
+        st.caption("Use anonymised or public sample data only. Nothing is stored. Each match needs your confirmation.")
+        txt = st.text_area("One line per item: description, value in your currency", value="rice, 20000\npolyethylene granules, 50000", key="inv_txt", height=100)
+        rows = []
+        for l in [x.strip() for x in txt.splitlines() if x.strip()]:
+            parts = [p.strip() for p in l.rsplit(",", 1)]
+            if len(parts) != 2:
+                continue
+            try:
+                v = float(parts[1].replace(",", ""))
+            except ValueError:
+                continue
+            h = core.search_items(FRAME, parts[0], 1)
+            rows.append(dict(line=parts[0], value=v, match=core.OUTSIDE_SAMPLE if h.empty else h.iloc[0]["product"], hs6="" if h.empty else h.iloc[0]["hs6"], confirm=False))
+        if rows:
+            edited = st.data_editor(pd.DataFrame(rows), disabled=["line", "value", "match", "hs6"], hide_index=True, width="stretch", key="inv_ed")
+            tot, n_ok = 0.0, 0
+            for r in edited.itertuples():
+                if r.confirm and r.hs6:
+                    rv = core.rate_view(FRAME[FRAME["hs6"] == r.hs6].iloc[0])
+                    usd = user_amount_to_usd(r.value)
+                    if usd is not None and rv.base_pct is not None and rv.cepa_pct_now is not None:
+                        tot += core.saving(usd, rv.base_pct, rv.cepa_pct_now)
+                        n_ok += 1
+            st.markdown(kpi("Saving on confirmed lines", money(tot), f"{n_ok} lines" if n_ok else "Tick Confirm and enter a value on a line to see the saving", "gold"), unsafe_allow_html=True)
+    with st.expander("G8  Missed savings finder (CSV: hs6, value_usd, claimed_cepa)"):
+        up = st.file_uploader("Past shipments (CSV)", type=["csv"], key="missed_up")
+        if up is not None:
+            try:
+                dfm = pd.read_csv(up, dtype={"hs6": str})
+                assert {"hs6", "value_usd", "claimed_cepa"} <= set(dfm.columns)
+                out, missed = [], 0.0
+                for r in dfm.itertuples():
+                    m = FRAME[FRAME["hs6"] == r.hs6]
+                    if m.empty:
+                        out.append((r.hs6, core.OUTSIDE_SAMPLE, 0.0)); continue
+                    rv = core.rate_view(m.iloc[0])
+                    s = core.saving(float(r.value_usd), rv.base_pct, rv.cepa_pct_now) if (rv.base_pct is not None and rv.cepa_pct_now is not None and rv.benefit in ("full", "phased")) else 0.0
+                    if str(r.claimed_cepa).lower() in ("no", "n", "false", "0"):
+                        missed += s
+                    out.append((r.hs6, rv.cepa_label, s))
+                st.dataframe(pd.DataFrame(out, columns=["hs6", "CEPA treatment", "possible saving (USD)"]), width="stretch")
+                st.markdown(kpi("Possible unclaimed saving (USD)", f"{missed:,.2f}", "", "gold"), unsafe_allow_html=True)
+            except Exception:
+                st.error("Check the file: it needs the columns hs6, value_usd and claimed_cepa.")
+    with st.expander("G6 and G9  Alerts: prohibited, excluded, quota and partial lines"):
+        flagged = []
+        for _, r in FRAME.iterrows():
+            v = core.rate_view(r)
+            if v.benefit in ("blocked", "none", "check") or v.flags:
+                flagged.append(dict(hs6=v.hs6, product=v.product, treatment=v.cepa_label, notes="; ".join(map(str, v.flags))))
+        st.dataframe(pd.DataFrame(flagged), width="stretch", hide_index=True)
+    with st.expander("G12  Opportunity finder"):
+        rows = []
+        for _, r in FRAME.iterrows():
+            v = core.rate_view(r)
+            if v.base_pct and v.cepa_pct_now is not None and v.benefit in ("full", "phased"):
+                rows.append(dict(hs6=v.hs6, product=v.product, trade_usd_mn=float(r["fy2526_usd_mn"]), duty_cut_points=round(v.base_pct - v.cepa_pct_now, 2),
+                                 indicative_saving_usd_mn=round(float(r["fy2526_usd_mn"]) * (v.base_pct - v.cepa_pct_now) / 100, 3)))
+        opp = pd.DataFrame(rows).sort_values("indicative_saving_usd_mn", ascending=False).head(15) if rows else pd.DataFrame()
+        st.caption("Ranked by FY 2025-26 trade value times the duty cut. Indicative only.")
+        st.dataframe(opp, width="stretch", hide_index=True)
+
+
+# ----------------------------------------------------------------------------- CEPA Library
+LIB_GROUPS = (
+    ("Goods", (("G6", "Quota alerts"), ("G9", "Restricted goods and trade remedies"), ("G10", "Licences, standards, labelling, halal and health permits"), ("G11", "Pharmaceutical approval guide"))),
+    ("Services", (("S5", "Can my firm or staff work there? Official sources"),)),
+    ("Origin, tax and invoicing", (("P2", "Where to apply for the proof of origin, and its validity"), ("T4", "GST and VAT on services"), ("T5", "Oman withholding tax"),
+                                   ("T6", "E-invoicing applicability and invoice fields"), ("T8", "Export benefits"))),
+    ("Business", (("B2", "Starting a business in Oman or India"), ("B3", "Tax and double taxation treaty guide"), ("B4", "RBI overseas investment checklist"), ("B6", "Change alerts"),
+                  ("B8", "Transfer pricing and customs valuation alerts"), ("B11", "Advance ruling guidance"), ("B14", "Startup support: Startup India and Oman Riyada"))),
+    ("Geographical indications", (("B13", "GI product directory"), ("B15", "GI tag checker"), ("B16", "GI export guide"), ("B17", "GI registration guide"))),
+)
+LIB_TOOLS = {  # ref -> where the working tool is
+    "G6": "Table in this tab (G6 and G9 alerts)", "G9": "Table in this tab (G6 and G9 alerts)", "G11": "Step-by-step tool in this tab",
+    "T4": "Tax and invoicing tab", "T6": "Tax and invoicing tab", "T8": "Tax and invoicing tab (EPCG calculator)", "P2": "CEPA Passport tab",
+    "B2": "Business hub tab (closed-activity checker)", "B8": "Business hub tab (valuation alerts)", "B13": "Directory in this tab", "B15": "Tag checker in this tab",
+    "B16": "Guide in this tab", "B17": "Guide in this tab", "B6": "Circular 43/2026 summary in this tab",
+}
+
+
+def library_table() -> pd.DataFrame:
+    rv = DATA["guide_reviews"]
+    status = {} if rv is None or len(rv) == 0 else dict(zip(rv["ref"], rv["review_status"]))
+    rows = []
+    for grp, items in LIB_GROUPS:
+        for ref, title in items:
+            rows.append({"Ref": ref, "Guide": title, "Topic": grp, "Review status": status.get(ref, "Summary and official links"), "Working tool": LIB_TOOLS.get(ref, "Guide only")})
+    for ref, title, where in (("G7", "Invoice scan for savings", "Tool in this tab"), ("G8", "Missed savings finder", "Tool in this tab"),
+                              ("G12", "Opportunity finder", "Tool in this tab")):
+        rows.append({"Ref": ref, "Guide": title, "Topic": "Tools", "Review status": "Tool (no external source)", "Working tool": where})
+    return pd.DataFrame(rows)
+
+
+@_fragment
+def render_library() -> None:
+    st.markdown("### CEPA Library")
+    st.markdown('<div class="note info">All the official guides, with their sources, and the extra tools in one place. Each guide shows what the official sources say, what it covers, what was read and when. Pick the topic below.</div>', unsafe_allow_html=True)
+    st.dataframe(library_table(), width="stretch", hide_index=True)
+    names = [g for g, _ in LIB_GROUPS] + ["Tools"]
+    tabs = st.tabs(names)
+    for tab, (grp, items) in zip(tabs, list(LIB_GROUPS) + [("Tools", ())]):
+        with tab:
+            if grp == "Tools":
+                render_goods_tools()
+                st.divider()
+                _hub("render_g11", DIRECTION)
+                st.divider()
+                with st.expander("CBIC Circular 43/2026-Customs: what it means for CEPA claims (read 15 Dec 2026)"):
+                    for pt in compliance.CIRCULAR_43:
+                        st.write("- " + pt)
+                    st.caption(compliance.CIRCULAR_43_NOTE + " Official PDF: [CBIC](" + compliance.SRC["circ43pdf"][1] + "). Public notice: [Mundra Customs](" + compliance.SRC["circ43mundra"][1] + ").")
+                continue
+            if grp == "Geographical indications":
+                _hub("render_gi", DIRECTION)
+                st.divider()
+            gcols = st.columns(2)
+            for i, (ref, title) in enumerate(items):
+                with gcols[i % 2]:
+                    guide_card(ref, title)
+
+
+with T_LIB, _safe_block():
+    render_library()
+
+
 # ----------------------------------------------------------------------------- help tab
-with T_HELP:
+@_fragment
+def _frag_t_help() -> None:
+    global _, _gl, _lc, a, c, cols_show, d_, data_srcs, feat, fpick, frow, guide_pdf, inv, k, lb1, lb2, lb3, lc1, lc2, lc3, leg, lg1, lg2, links, mc, n_links, opts, r, r1, r2, r3, reg, regv, tgt, ty, v, x
     st.markdown("#### Legend: what the letters and labels mean")
     lg1, lg2 = st.tabs(["India to Oman (category letters)", "Oman to India (Annex 2A modalities)"])
     with lg1:
@@ -1782,6 +1885,10 @@ with T_HELP:
     report_form("help")
 
 
+with T_HELP, _safe_block():
+    _frag_t_help()
+
+
 # ----------------------------------------------------------------------------- admin tab
 if ADMIN_OK:
   with T_ADMIN:
@@ -1861,6 +1968,7 @@ def _noor_topic(tp: str | None) -> None:
     st.session_state["noor_topic"] = tp
 
 
+@_guard
 def render_noor() -> None:
     ui = noor.UI[L]
     if st.session_state.get("noor_lang") != L:  # new language: new greeting and the name for that language
@@ -1871,7 +1979,7 @@ def render_noor() -> None:
     with st.container(key="noorfab"):
         with st.popover(ui["open"], icon=":material/support_agent:"):
             st.markdown(f'<div class="noor-head"><div class="noor-av">{html.escape(noor.name(L)[:1])}</div><div><b>{html.escape(ui["title"])}</b><br><span>CEPA Finder</span></div></div>', unsafe_allow_html=True)
-            box = st.container(height=300, border=False)
+            box = st.container(height=240, border=False)
             with box:
                 for m in st.session_state["noor_msgs"][-12:]:
                     with st.chat_message(m["role"], avatar=":material/support_agent:" if m["role"] == "assistant" else ":material/person:"):
@@ -1881,6 +1989,9 @@ def render_noor() -> None:
                             if row and row[2]:
                                 st.button(f"{ui['go']}: {t(L, row[2])}", key=f"nz_go_{m['qid']}_{id(m)}", on_click=goto, args=(row[2],), type="primary")
                             st.caption(ui["more"])
+            with st.form("noor_form", clear_on_submit=False, border=False):
+                st.text_input(ui["type_ph"], key="noor_q", label_visibility="collapsed", placeholder=ui["type_ph"])
+                st.form_submit_button(ui["send"], on_click=_noor_ask)
             alts = st.session_state.get("noor_alt") or []
             if alts:
                 for qid_ in alts:
@@ -1893,9 +2004,6 @@ def render_noor() -> None:
                 st.caption(ui["popular"])
                 for qid_, qtxt in noor.question_list(L, tp):
                     st.button(qtxt, key=f"nz_q_{qid_}", on_click=_noor_answer, args=(qid_,), width="stretch")
-            with st.form("noor_form", clear_on_submit=False, border=False):
-                st.text_input(ui["type_ph"], key="noor_q", label_visibility="collapsed", placeholder=ui["type_ph"])
-                st.form_submit_button(ui["send"], on_click=_noor_ask)
             c1, c2 = st.columns(2)
             c1.button(ui["clear"], key="nz_clear", on_click=_noor_reset, width="stretch")
             c2.button("OK, " + {"en": "that is all", "hi": "बस इतना ही", "ar": "هذا كل شيء"}[L], key="nz_done", on_click=_noor_say, args=("assistant", ui["close"]), width="stretch")

@@ -86,6 +86,7 @@ _TAB_PATHS = [
     '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',                      # passport: document
     '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',                                     # tax: receipt
     '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/>',  # hub: briefcase
+    '<path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h6M8 11h6"/>',                          # library: book
     '<circle cx="12" cy="12" r="9"/><path d="M12 8v.5M12 11v5"/>',                                           # help: info
 ]
 
@@ -195,6 +196,29 @@ h2, h3 { position:relative; }
 .disc { border-top:1px solid var(--pbline); padding-top:14px; }
 @media (max-width: 900px) { .hero .route { display:none; } .ctitle.big .nm { font-size:2.9rem; } }
 @media (max-width: 700px) { .hero .flagplate { position:relative; right:auto; top:auto; margin-bottom:12px; display:inline-flex; } }
+/* round 5 polish: touch targets, hover lift, focus rings, tidy phone layout */
+html { scroll-behavior:smooth; }
+.kpi, .guide, .fx-tile, .fx-box { transition:transform .18s ease, box-shadow .18s ease; }
+.kpi:hover, .guide:hover, .fx-tile:hover { transform:translateY(-2px); box-shadow:0 10px 24px rgba(18,50,92,.12); }
+.kpi .v, .fx-tile .v, [data-testid="stDataFrame"], table { font-variant-numeric:tabular-nums; }
+.stButton > button, .stDownloadButton > button, [data-testid="stLinkButton"] a { border-radius:12px !important; transition:transform .15s ease, box-shadow .15s ease, background .15s ease; }
+.stButton > button:hover, .stDownloadButton > button:hover, [data-testid="stLinkButton"] a:hover { transform:translateY(-1px); box-shadow:0 6px 16px rgba(14,124,134,.18); border-color:#0E7C86 !important; }
+.stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] { background:linear-gradient(120deg,#0E7C86,#0B5E6B) !important; border:none !important; color:#fff !important; }
+button:focus-visible, [role="tab"]:focus-visible, a:focus-visible, input:focus-visible { outline:3px solid rgba(201,162,39,.65) !important; outline-offset:2px; }
+[data-baseweb="select"] > div, [data-baseweb="input"] > div, textarea { border-radius:12px !important; }
+.note { box-shadow:0 2px 8px rgba(11,31,58,.04); }
+::-webkit-scrollbar { height:6px; width:8px; } ::-webkit-scrollbar-thumb { background:#B9CBD9; border-radius:6px; }
+@media (max-width: 700px) {
+  .stTabs [role="tablist"] { flex-wrap:nowrap !important; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; scroll-snap-type:x proximity; }
+  .stTabs [role="tablist"]::-webkit-scrollbar { display:none; }
+  .stTabs [data-testid="stTab"] { flex:0 0 auto; scroll-snap-align:start; white-space:nowrap; min-height:44px; }
+  .stepper { flex-wrap:nowrap; gap:4px; overflow-x:auto; }
+  .step { min-width:0; flex:1 1 0; padding:8px 6px; gap:5px; font-size:.78rem; justify-content:center; }
+  .step .n { width:20px; height:20px; font-size:.7rem; flex:0 0 auto; }
+  .kpi:hover, .guide:hover, .fx-tile:hover { transform:none; }
+  .block-container { padding-left:.8rem !important; padding-right:.8rem !important; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
 </style>
 """
 CSS_V2 = CSS_V2.replace("</style>", tab_icon_css() + "\n</style>")

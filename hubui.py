@@ -10,9 +10,26 @@ import html
 import pandas as pd
 import streamlit as st
 
+import flowui
 import hubtools as H
 
 AS_OF = "15 Dec 2026"
+
+
+def guard(fn):
+    """A card must never show a traceback: on any error it shows a short note and the rest of the page keeps working."""
+    import functools, logging
+
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        try:
+            return fn(*a, **k)
+        except Exception as e:  # noqa: BLE001
+            if any(c.__name__ in ("ScriptControlException", "RerunException", "StopException") for c in type(e).__mro__):
+                raise
+            logging.getLogger("cepa").exception("card failed: %s", fn.__name__)
+            st.info("This card could not be loaded right now. The rest of the app is not affected. Please refresh the page; if it stays like this, use the report box in Sources and help.")
+    return wrapper
 
 
 def _src(label: str, url: str) -> None:
@@ -34,6 +51,7 @@ def _steps(rows) -> None:
 
 
 # ------------------------------------------------------------------------------------------------ G11
+@guard
 def render_g11(direction: str) -> None:
     st.markdown("#### G11  Pharmaceutical and medical device approval: step by step")
     _note(f"Import approvals are different from the CEPA fast-track in the G11 guide below. Steps below were read on official pages on {AS_OF}. Fees and timelines that were not on a page are not shown.")
@@ -51,6 +69,7 @@ def render_g11(direction: str) -> None:
 
 
 # ------------------------------------------------------------------------------------------------ T8
+@guard
 def render_t8(direction: str) -> None:
     st.markdown("#### T8  Export benefits finder")
     _note(f"India side: EPCG (Export Promotion Capital Goods) from Foreign Trade Policy 2023 chapter 5. Oman side: benefits in zones under Royal Decree 38/2025. Read on {AS_OF}. Demonstration only.")
@@ -61,26 +80,34 @@ def render_t8(direction: str) -> None:
         case = st.selectbox("Which case applies?", list(names), format_func=lambda k: f"{names[k]} ({H.EPCG_CASES[k]['factor']} times)", key="t8_case")
         duty = st.number_input("Duty, taxes and cess saved on the capital goods (Rs)", min_value=0.0, value=0.0, step=100000.0, key="t8_duty")
         res = H.epcg_obligation(duty, case)
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Factor", f"{res['factor']:g} times")
-        c2.metric("Specific export obligation (Rs)", f"{res['specific_eo']:,.2f}")
-        c3.metric("Minimum in first 4 years (Rs)", f"{res['block1_minimum']:,.2f}")
+        flowui.tiles([("Factor", f"{res['factor']:g} times", res["paragraph"]),
+                      ("Specific export obligation (Rs)", f"{res['specific_eo']:,.2f}", "Duty saved x factor"),
+                      ("Minimum in first 4 years (Rs)", f"{res['block1_minimum']:,.2f}", "50% of the specific obligation"),
+                      ("Early fulfilment (Rs)", f"{res['early_fulfilment_75pct']:,.2f}", "75% of the specific obligation, FTP 5.09")])
         st.caption(f"{res['paragraph']}: {res['note']}")
         st.caption("You type the duty saved; the tool only multiplies it by the factor in the policy. Only one reduction applies to one authorisation. Check the amount against the authorisation on the DGFT portal.")
-        for title, text in H.EPCG_NOTES:
-            st.markdown(f"**{title}.** {text}")
-        _src("FTP 2023 Chapter 5 (DGFT)", H.U["ftp5"])
-        _src("Apply for EPCG (DGFT portal)", H.U["epcg_portal"])
-        st.caption("Other India schemes (Advance Authorisation, duty drawback, RoDTEP, RoSCTL) are in the T8 guide below.")
+        order = ["What it allows", "Who may apply", "Validity of the authorisation", "Actual user condition", "Average export obligation", "Blocks", "Early fulfilment", "Only one reduction", "GST on exports"]
+        notes = dict(H.EPCG_NOTES)
+        tone = {"Only one reduction": "warn", "Actual user condition": "warn", "Validity of the authorisation": "warn", "GST on exports": "navy"}
+        steps = [dict(title=k, body=notes[k], tone=tone.get(k, "")) for k in order if k in notes]
+        steps += [dict(title=k, body=v, tone="") for k, v in notes.items() if k not in order]
+        steps[0]["src"] = ("FTP 2023 Chapter 5 (DGFT)", H.U["ftp5"])
+        if len(steps) > 1:
+            steps[1]["src"] = ("Apply for EPCG (DGFT portal)", H.U["epcg_portal"])
+        flowui.lane("India: EPCG step by step", "Foreign Trade Policy 2023, chapter 5", steps, head="india", wide=True)
+        st.caption("Other India schemes (Advance Authorisation, duty drawback, RoDTEP, RoSCTL) are in the T8 guide in the CEPA Library tab.")
     with tab_om:
         st.markdown("**Benefits for an enterprise in an Omani special economic zone or free zone**")
-        df = pd.DataFrame(H.OMAN_ZONE_BENEFITS, columns=["Benefit", "What the law says", "Article"])
-        st.dataframe(df, width="stretch", hide_index=True)
+        steps = []
+        for ben, txt, art in H.OMAN_ZONE_BENEFITS:
+            steps.append(dict(title=f"{ben} ({art})", body=txt, tone="ok" if ben in ("Income tax", "Customs on exports", "Profit transfer", "Ownership") else ""))
+        steps[0]["src"] = ("Royal Decree 38/2025 (OPAZ, English)", H.U["rd38"])
+        flowui.lane("Oman: special economic zone and free zone benefits", "Royal Decree 38/2025", steps, head="oman", wide=True, arrows=False, numbered=False)
         st.caption(H.OMAN_ZONE_NOTE)
-        _src("Royal Decree 38/2025 (OPAZ, English)", H.U["rd38"])
 
 
 # ------------------------------------------------------------------------------------------------ B2
+@guard
 def render_b2(direction: str) -> None:
     st.markdown("#### B2  Starting a business: Oman closed-activity checker and India incorporation steps")
     t_om, t_in = st.tabs(["Oman: is my activity closed to foreign investors?", "India: incorporation (SPICe+)"])
@@ -108,6 +135,7 @@ def render_b2(direction: str) -> None:
 
 
 # ------------------------------------------------------------------------------------------------ B8
+@guard
 def render_b8(direction: str) -> None:
     st.markdown("#### B8  Customs valuation and transfer pricing alerts")
     _note(f"Questions to ask before you file a bill of entry or set an intra-group price. Rules read on {AS_OF}. Demonstration only, not tax advice.")
@@ -140,6 +168,7 @@ def render_b8(direction: str) -> None:
 
 
 # ------------------------------------------------------------------------------------------------ B13, B15, B16, B17
+@guard
 def render_gi(direction: str) -> None:
     st.markdown("#### B13, B15, B16, B17  Geographical indications (GI)")
     _note(f"India: {len(H.load_india_gi())} entries from the IP India list dated {H.INDIA_GI_LIST_DATE}. Oman: one GI found on official pages. The list is older than today, so confirm on the Registry before relying on it.")

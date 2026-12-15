@@ -55,16 +55,26 @@ def _split_summary(txt: str) -> list[str]:
     return [p.strip() for p in str(txt or "").split("||") if p.strip()]
 
 
+def split_heading(item: str) -> tuple[str, str]:
+    """A stored point reads 'Heading:: explanation'. Returns (heading, explanation); heading is '' when absent."""
+    if "::" in item:
+        h, _, body = item.partition("::")
+        if h.strip() and len(h) <= 90:
+            return h.strip(), body.strip()
+    return "", item.strip()
+
+
 def guide_content(ref: str, guides: pd.DataFrame, reviews: pd.DataFrame, features: Optional[pd.DataFrame], direction: str) -> dict:
     """Everything a guide card shows. Never empty: reviewed bullets, else the stored summary, else the
     feature description, and always at least one official link."""
-    out = dict(ref=ref, status="Links only", bullets=[], sources_read="", not_covered="", read_on="", what="", links=[], fallback=False)
+    out = dict(ref=ref, status="Links only", bullets=[], points=[], sources_read="", not_covered="", read_on="", what="", links=[], fallback=False)
     if reviews is not None and not reviews.empty and "ref" in reviews.columns:
         r = reviews[reviews["ref"] == ref]
         if not r.empty:
             r = r.iloc[0]
             out["status"] = str(r.get("review_status", "")) or "Reviewed"
             out["bullets"] = _split_summary(r.get("summary", ""))
+            out["points"] = [split_heading(b) for b in out["bullets"]]
             out["sources_read"] = str(r.get("sources_read", "") or "")
             out["not_covered"] = str(r.get("not_covered", "") or "")
             out["read_on"] = str(r.get("read_on", "") or "")
@@ -568,7 +578,7 @@ def extra_sources() -> list[tuple[str, str, str]]:
 
 # ----------------------------------------------------------------------------- features page
 TAB_OF = {"All tabs": "tab_overview", "Goods": "tab_goods", "Services": "tab_goods", "Check eligibility": "tab_elig", "CEPA Passport": "tab_pass",
-          "Tax and invoicing": "tab_tax", "Business hub": "tab_hub", "Help": "tab_help", "Admin": None}
+          "Tax and invoicing": "tab_tax", "Business hub": "tab_hub", "CEPA Library": "tab_lib", "Help": "tab_help", "Admin": None}
 
 
 # ----------------------------------------------------------------------------- action pack download

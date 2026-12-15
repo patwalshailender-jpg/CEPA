@@ -60,12 +60,28 @@ U = {
 
 
 # --------------------------------------------------------------------------------------- loaders
+def _load(name: str, columns: list[str]) -> pd.DataFrame:
+    """CSV first; if the file is missing or unreadable, the built-in copy in embedded_data.py; never raises."""
+    try:
+        return pd.read_csv(DATA_DIR / f"{name}.csv", dtype=str, keep_default_na=False)
+    except Exception:
+        pass
+    try:
+        from embedded_data import EMBEDDED
+        rows = EMBEDDED.get(name)
+        if rows:
+            return pd.DataFrame(rows, dtype=str)
+    except Exception:
+        pass
+    return pd.DataFrame(columns=columns)
+
+
 def load_india_gi() -> pd.DataFrame:
-    return pd.read_csv(DATA_DIR / "india_gi.csv", dtype=str, keep_default_na=False)
+    return _load("india_gi", ["serial", "application_no", "name", "category", "state_or_country", "origin"])
 
 
 def load_closed_activities() -> pd.DataFrame:
-    return pd.read_csv(DATA_DIR / "oman_closed_activities.csv", dtype=str, keep_default_na=False)
+    return _load("oman_closed_activities", ["no", "code", "activity_arabic", "activity_english_gloss", "decision"])
 
 
 # --------------------------------------------------------------------------------------- B13 / B15 GI directory and checker

@@ -1,5 +1,15 @@
 # Change log
 
+## 15 December 2026 (round 5: feedback consolidated and fixed)
+- Chat box (Noor, David, Sameer): the text box and Send button now sit directly under the messages, so they are visible on a phone without scrolling.
+- Guides moved out of the working tabs into a new CEPA Library tab. Every explanation in every guide now has its own heading (`Heading:: text` in `data/guide_reviews.csv`, shown by `extras.split_heading` and `guide_card`). The old "Not covered" label is now "Beyond this guide: where to find it", each with a named official place.
+- All 21 guides are now "Reviewed". New points read on official pages: GCC trade-remedy measures on Indian goods (G9); CDSCO fees under Drugs Rules 24 and 24A and the Oman Ministry of Health product fee page (G11); reverse charge in cash, credit under s.16/17 and exempt services under Notification 9/2017 (T4); Oman e-invoicing penalties and certificate rules (T6); FDI prohibited list and State stamp duty (B2); treaty Articles 11 to 15 and Oman Income Tax Law Arts 125 to 128 (B8); GI list date (B13); GI fees from G.S.R. 812(E) of 3 Nov 2025 (B17); e-visa for Omani nationals and Oman work visa (S5). Limits that remain (OTP sign-in pages, unreadable official text) are named in each guide.
+- T4, T6 and T8 redesigned as boxes and flow lanes (`flowui.py`): five-condition decision panel for export of services, KPI tiles, numbered boxes, India and Oman lanes.
+- Commercial invoice generator (`invoicing.py`, `invoiceui.py`): India Rule 46 export invoice (LUT or IGST, endorsements, GSTIN check, INV-01 e-invoice JSON checks), Oman VAT tax invoice (Art 144 checks, PINT OM data pack), session register with JSON save and load, and return feeds: India GSTR-1 (6A, 12, 13) and GSTR-3B 3.1(b); Oman VAT return boxes and due date; buyer-side feed. Invoices are held only in the session.
+- Instant checkbox response (fragments) and error-proofing for every card.
+- Look and feel: one-row swipeable tabs and one-row 4-step strip on phones, hover lift on cards, focus rings, rounded inputs and buttons, reduced-motion support; savings tile gets a hint when empty.
+- Tests: 296 pass (16 invoicing, 5 heading tests added).
+
 ## 15 December 2026 (round 4: the six open items)
 - T4: import of services now read to IGST ss.2(11), 5, 7(4) and Notification 10/2017-Integrated Tax (Rate) serial 1; row renamed "Who pays the IGST (import of services)". Remaining unread parts are named.
 - T6: Oman e-invoicing schedule reconciled to Decision 189/2026 (Gazette 1660, 9 Aug 2026), Article 143 (15 days), Article 143 bis 2 and the current FAQ; the older page and the one-line conflict in the 31 Aug FAQ PDF are explained in the app.
@@ -8,6 +18,7 @@
 - G11, T8, B2, B8, B13, B15, B16, B17: eight former guide-card-only features built as tools (`hubtools.py`, `hubui.py`). New data: `india_gi.csv` (724 GIs, IP India list of 7 Jan 2026) and `oman_closed_activities.csv` (123 activities, checked against the Arabic decisions). 26 new official links (134 in total).
 - Feature registry: 53 live, 14 partial, 0 guide cards only. Statuses state each gap (Oman GI regulations, fee conflict, valuation text in force).
 - How-to PDF rebuilt with screenshots of every new screen (36 pages). `tests/test_hubtools.py` added. Tests: 269 pass.
+- Errors: no card can show a traceback any more. Each hub card, each tab block and the big sections are wrapped so a failure shows a short note and the rest of the app keeps working. The GI list and the closed-activity list also have a built-in copy (`embedded_data.py`) used if the CSV files were not uploaded. Tested with the CSVs removed (tools work) and with `hubui.py` and `hubtools.py` removed (short notes, no errors).
 
 ## 15 December 2026 (round 3: no "not covered" left without a solution)
 - B10: Oman complaint channels added to every barrier guide (Ministry of Commerce, Industry and Investment Promotion: +968 80000070, info@tejarah.gov.om; Tajawob platform). `BARRIER_NOTE` rewritten.
