@@ -19,7 +19,7 @@ import pandas as pd
 _HERE = Path(__file__).parent
 # Use the data/ folder if it exists; otherwise read the CSV files sitting next to the code.
 DATA_DIR = _HERE / "data" if (_HERE / "data" / "exports.csv").exists() else _HERE
-AS_OF = "14 December 2026"
+AS_OF = "15 December 2026"
 DISCLAIMER = "Demonstration only, not legal, tax or customs advice."
 
 # Oman IND column letters (legend of the Oman Customs Tariff 2026)
@@ -46,6 +46,17 @@ def load_data(data_dir: Path = DATA_DIR) -> dict[str, pd.DataFrame]:
     for name, fname in (("services", "services"), ("services_in", "services_india"), ("guides", "guides"), ("guide_reviews", "guide_reviews")):
         f = data_dir / f"{fname}.csv"
         out[name] = pd.read_csv(f, keep_default_na=False, na_values=[""]) if f.exists() else pd.DataFrame()
+    # a guide card must never be blank: if the guide files are missing or empty, use the copy built into the app
+    try:
+        from embedded_data import EMBEDDED
+        for name, emb in (("guides", "guides"), ("guide_reviews", "guide_reviews"), ("services", "services"), ("services_in", "services_india")):
+            need = "ref" if name in ("guides", "guide_reviews") else "sector"
+            if out[name].empty or need not in out[name].columns:
+                out[name] = pd.DataFrame(EMBEDDED[emb])
+                if need == "sector":
+                    out[name] = out[name].replace("", float("nan"))
+    except Exception:  # noqa: BLE001
+        pass
     return out
 
 
@@ -428,7 +439,7 @@ def validate_dataset(data: dict) -> list[tuple[str, bool, str]]:
     out.append(("exports: category letters valid", letters <= set("ABCEX"), f"letters {sorted(letters)}"))
     n_part = int((data["exports"]["read_status"] == "Partial").sum())
     out.append(("exports: partial lines flagged", True, f"{n_part} partial lines show a warning"))
-    out.append(("features: 65 in registry", len(data["features"]) == 65, f"{len(data['features'])} features"))
+    out.append(("features: 65 locked plus P8 and P9 in registry", len(data["features"]) == 67, f"{len(data['features'])} features"))
     return out
 
 

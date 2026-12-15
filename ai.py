@@ -115,3 +115,24 @@ def grounded_answer(question: str, record: dict, lang: str, key: Optional[str]) 
     if out and check_answer(out, context, question):
         return out, True
     return fallback, False
+
+
+# ----------------------------------------------------------------------------- help assistant (Noor)
+def pick_faq(query: str, options: list[tuple[str, str]], key: Optional[str]) -> list[str]:
+    """Understand free text: the model may only return ids from the list of prepared questions.
+    It writes no answer, so it cannot invent a number. Anything not in the list is dropped."""
+    if not key or not options:
+        return []
+    listing = "\n".join(f"{i} | {q}" for i, q in options)
+    prompt = ("A user asks a help assistant a question. Choose up to 3 prepared questions that best match what the user means. "
+              "Return a JSON array of ids from the list, best first, or [] if none fits. Return nothing else.\n"
+              f"User: {query!r}\nPrepared questions:\n{listing}")
+    out = _call(prompt, key)
+    if not out:
+        return []
+    try:
+        arr = json.loads(re.search(r"\[.*\]", out, re.S).group(0))
+    except Exception:
+        return []
+    allowed = {i for i, _ in options}
+    return [str(x) for x in arr if str(x) in allowed][:3]
