@@ -1,5 +1,12 @@
 # Change log
 
+## 15 December 2026 (round 6: chat, compatibility, labels and look)
+- Chat assistant: answers basic conversation (hello, how are you, who are you, help, ok) in English, Hindi and Arabic, then offers three starting questions. Real questions still go to the prepared answers (`assistant_data.smalltalk`).
+- A tab label can no longer show a raw key such as `tab_lib`: the Library tab always reads CEPA Library (`i18n.t` fallback).
+- `st.link_button(key=...)` no longer fails on older Streamlit versions (`_link_btn` in `app.py`), which had blanked the Library, Compare and barrier-report sections.
+- Add `?debug=1` to the address to see the real error under any "could not be loaded" note.
+- Look and feel: shorter hero so the tabs show sooner, calmer chat bubbles, softer card and tab edges (`theme.py`).
+
 ## 15 December 2026 (round 5: feedback consolidated and fixed)
 - Chat box (Noor, David, Sameer): the text box and Send button now sit directly under the messages, so they are visible on a phone without scrolling.
 - Guides moved out of the working tabs into a new CEPA Library tab. Every explanation in every guide now has its own heading (`Heading:: text` in `data/guide_reviews.csv`, shown by `extras.split_heading` and `guide_card`). The old "Not covered" label is now "Beyond this guide: where to find it", each with a named official place.

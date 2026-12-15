@@ -29,6 +29,11 @@ def guard(fn):
                 raise
             logging.getLogger("cepa").exception("card failed: %s", fn.__name__)
             st.info("This card could not be loaded right now. The rest of the app is not affected. Please refresh the page; if it stays like this, use the report box in Sources and help.")
+            try:
+                if st.query_params.get("debug") == "1":
+                    st.exception(e)
+            except Exception:  # noqa: BLE001
+                pass
     return wrapper
 
 

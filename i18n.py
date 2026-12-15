@@ -89,8 +89,18 @@ STR = {
 }
 
 
+_FALLBACK = {"tab_lib": "CEPA Library"}
+
+
+def _readable(key: str) -> str:
+    """A missing string never shows a raw key such as tab_lib: use a known name or a readable version of the key."""
+    if key in _FALLBACK:
+        return _FALLBACK[key]
+    return key.replace("tab_", "", 1).replace("_", " ").strip().capitalize() or key
+
+
 def t(lang: str, key: str) -> str:
-    return STR.get(lang, STR["en"]).get(key) or STR["en"].get(key, key)
+    return STR.get(lang, STR["en"]).get(key) or STR["en"].get(key) or _readable(key)
 
 
 STR["en"].update({"tab_compare": "Compare", "working_on": "Working on (the tabs follow this item)", "pick_goods": "Pick goods (up to 5 in total)", "pick_services": "Pick services",

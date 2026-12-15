@@ -218,6 +218,23 @@ button:focus-visible, [role="tab"]:focus-visible, a:focus-visible, input:focus-v
   .kpi:hover, .guide:hover, .fx-tile:hover { transform:none; }
   .block-container { padding-left:.8rem !important; padding-right:.8rem !important; }
 }
+/* round 6 polish: shorter hero so the tabs show sooner, calmer chat, clearer card edges */
+.block-container { padding-top:1.1rem !important; }
+.hero { padding:20px 30px 22px 30px; }
+.hero .tag { font-size:1.22rem; }
+.hero .waves { height:44px; }
+.hero .route { bottom:46px; width:230px; }
+.hero .chips { margin-top:10px; }
+[data-testid="stChatMessage"] { border-radius:14px; padding:.55rem .8rem; background:#F4F9FC; border:1px solid var(--pbline); margin-bottom:.45rem; }
+[data-testid="stChatMessage"]:has([data-testid*="user" i]) { background:#E8F4F5; border-color:#CBE5E8; }
+[data-testid="stChatMessage"] p { line-height:1.5; font-size:.95rem; }
+.st-key-noorfab button { box-shadow:0 8px 22px rgba(11,31,58,.28); }
+.st-key-noorfab button:hover { box-shadow:0 12px 28px rgba(11,31,58,.34); }
+.noor-head { padding-bottom:10px; }
+[data-testid="stExpander"] { border-radius:14px; border-color:var(--pbline); }
+.stTabs [role="tablist"] { padding:6px; }
+.stTabs [data-testid="stTab"] { border-radius:12px; font-weight:600; }
+h4 { letter-spacing:-.01em; }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
 </style>
 """

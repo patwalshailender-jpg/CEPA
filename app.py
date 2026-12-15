@@ -33,6 +33,15 @@ import trans
 from i18n import t
 
 
+def _debug_detail(e) -> None:
+    """Only with ?debug=1 in the address: shows the real error under the short note, so the owner can read it."""
+    try:
+        if st.query_params.get("debug") == "1":
+            st.exception(e)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _guard(fn):
     """Cards never show a traceback: any error becomes a short note and the rest of the page keeps working."""
     import functools, logging
@@ -46,6 +55,7 @@ def _guard(fn):
                 raise
             logging.getLogger("cepa").exception("section failed: %s", fn.__name__)
             st.info("This section could not be loaded right now. The rest of the app is not affected. Please refresh the page; if it stays like this, use the report box in Sources and help.")
+            _debug_detail(e)
     return wrapper
 
 
@@ -63,6 +73,14 @@ def _safe_block():
             raise
         logging.getLogger("cepa").exception("tab block failed")
         st.info("Part of this tab could not be loaded right now. The rest of the app is not affected. Please refresh the page.")
+
+
+def _link_btn(label, url, key=None, **kw):
+    """st.link_button with a key only where this Streamlit version accepts one (older versions raised TypeError and hid the whole section)."""
+    try:
+        return st.link_button(label, url, key=key, **kw)
+    except TypeError:
+        return st.link_button(label, url, **kw)
 
 
 def _fragment(fn):
@@ -538,7 +556,7 @@ def guide_card(ref: str, title: str) -> None:
         for n, (lab, url) in enumerate(gc["links"][:6]):
             host = urllib.parse.urlparse(url).netloc.replace("www.", "")
             lab = lab if len(lab) >= 8 else host
-            st.link_button(lab[:70], url, key=f"gl_{ref}_{_GC[ref]}_{n}", width="stretch")
+            _link_btn(lab[:70], url, key=f"gl_{ref}_{_GC[ref]}_{n}", width="stretch")
 
 
 def report_form(where: str) -> None:
@@ -1379,9 +1397,9 @@ def render_startup_compare() -> None:
     st.markdown("##### Verified facts")
     st.table(pd.concat([num, facts], ignore_index=True)[["Parameter"] + extras.COUNTRIES].astype(str).set_index("Parameter"))  # st.table wraps long cells, so no text is cut off
     with st.expander("Sources for this table"):
-        st.link_button(extras.NUMERIC_SRC[0][:80], extras.NUMERIC_SRC[1], key="cmp_src_num")
+        _link_btn(extras.NUMERIC_SRC[0][:80], extras.NUMERIC_SRC[1], key="cmp_src_num")
         for n_, (p_, _v, lab_, url_) in enumerate(extras.FACTS):
-            st.link_button(f"{p_}: {lab_}"[:90], url_, key=f"cmp_src_{n_}")
+            _link_btn(f"{p_}: {lab_}"[:90], url_, key=f"cmp_src_{n_}")
         st.caption(f"Read on {extras.READ_ON}. Company tax and VAT figures are headline rates; the notes in each cell give the conditions. Doing Business 2020 is the last edition of that series; newer B-READY scores were not read.")
 
     st.markdown("##### Step 1: scores for the facts (automatic, 1 to 5)")
@@ -1484,7 +1502,7 @@ def _frag_t_hub() -> None:
             st.write(f"- {ev_}")
         st.markdown("**Where to raise it** (official or trade-body channels)")
         for n_, (lab_, url_) in enumerate(bar["where"]):
-            st.link_button(lab_[:80], url_, key=f"ntb_l_{bar['key']}_{n_}", width="stretch")
+            _link_btn(lab_[:80], url_, key=f"ntb_l_{bar['key']}_{n_}", width="stretch")
         st.caption("CEPA reference: " + bar["cepa"])
         nt = st.text_area("Describe what happened (no personal details)", key="ntb")
         c1_, c2_ = st.columns(2)
@@ -1943,6 +1961,12 @@ def _noor_ask() -> None:
     if any(w in low for w in ("thank", "bye", "no thanks", "that is all", "that's all", "धन्यवाद", "शुक्रिया", "شكرا", "شكراً", "مع السلامة")):
         _noor_say("user", q)
         _noor_say("assistant", noor.UI[L]["close"])
+        return
+    sm = noor.smalltalk(q, L)
+    if sm:  # a greeting or other basic conversation gets a friendly reply, with a few questions to start from
+        _noor_say("user", q)
+        _noor_say("assistant", sm)
+        st.session_state["noor_alt"] = [qid for qid, _ in noor.question_list(L)[:3]]
         return
     ids = noor.match(q, L)
     if not ids and use_ai and key:
